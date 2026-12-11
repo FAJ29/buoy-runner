@@ -1,0 +1,62 @@
+// Tuning values for Buoy Runner. Units are metres and seconds.
+// The player runs toward -Z; lane 0 is on the left of the screen.
+
+export const LANES = [-2.2, 0, 2.2];
+
+export const SKINS = ['Engineer', 'Racer', 'Astronaut', 'Explorer'];
+
+// Speed never stops rising: an easing curve toward start + rise, plus a slow
+// linear term on top.  speed(d) = start + rise * (1 - e^(-d / ease)) + linear * d
+// unlock: multiplies every STAGES distance.  startStage: stages open from the start.
+// gap: multiplies row spacing (bigger = more room).
+export const DIFFICULTY = {
+  easy: { label: 'Easy', start: 10, rise: 12, ease: 2400, linear: 0.0007, unlock: 1.4, startStage: 0, gap: 1.2 },
+  medium: { label: 'Medium', start: 13, rise: 17, ease: 1900, linear: 0.0011, unlock: 1, startStage: 0, gap: 1 },
+  hard: { label: 'Hard', start: 17, rise: 17, ease: 1700, linear: 0.0008, unlock: 0.55, startStage: 3, gap: 0.88 },
+};
+
+export function speedAt(diff, d) {
+  return diff.start + diff.rise * (1 - Math.exp(-d / diff.ease)) + diff.linear * d;
+}
+
+export const PHYS = {
+  gravity: 38,
+  jumpV: 12,        // peak about 1.9 m, about 0.63 s in the air
+  slideTime: 0.75,
+  laneSnap: 14,     // higher = faster lane change
+  standH: 1.45,     // hitbox height (top of the body, beacon ignored)
+  slideH: 0.7,
+  halfW: 0.42,
+  halfD: 0.35,
+};
+
+// Each stage unlocks one feature at a distance (times the difficulty's unlock factor).
+export const STAGES = [
+  { at: 0, feature: 'basic', text: '' },
+  { at: 250, feature: 'gate', text: 'High bars ahead: slide under!' },
+  { at: 450, feature: 'gap', text: 'Broken planks: jump the gaps!' },
+  { at: 700, feature: 'double', text: 'Double rows unlocked' },
+  { at: 900, feature: 'barrel', text: 'Rolling barrels incoming!' },
+  { at: 1150, feature: 'triple', text: 'Triple rows unlocked' },
+  { at: 1350, feature: 'crane', text: 'Watch the crane: slide under the net!' },
+  { at: 1600, feature: 'tight', text: 'Tight combos unlocked' },
+  { at: 1800, feature: 'ship', text: 'Ships ahoy! Watch for the red warning' },
+];
+
+export const MILESTONE_EVERY = 500;
+
+export const POWERS = {
+  speed: { label: 'Speed', color: '#ff4b3a', dur: 5, mult: 1.5 },
+  shield: { label: 'Shield', color: '#3ba7ff', dur: 10 },
+  magnet: { label: 'Magnet', color: '#e4389a', dur: 10, radius: 9 },
+  double: { label: 'Score x2', color: '#ffc928', dur: 12 },
+};
+
+export const SCORE = { perMeter: 1, perCoin: 5, nearMiss: 25 };
+
+export const STORE = {
+  best: 'buoyRunner.best',          // + '.easy' / '.medium' / '.hard'
+  skin: 'buoyRunner.skin',
+  difficulty: 'buoyRunner.difficulty',
+  settings: 'buoyRunner.settings',
+};

@@ -1,0 +1,11 @@
+# Blender backups and Python caches
+blender/*.blend1
+__pycache__/
+*.pyc
+
+# Build log from the Blender scripts
+blender/build_log.txt
+
+# Large preview renders (rebuild with the Blender scripts). The game uses
+# assets/thumbs and assets/icons instead.
+assets/previews/

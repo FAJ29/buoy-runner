@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#ff6a00">
+  <meta name="description" content="Run the floating walkway: dodge, jump, slide and grab coins.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Buoy Runner">
+  <title>Buoy Runner</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game" aria-label="Buoy Runner game"></canvas>
+
+  <div id="loading" class="screen show">
+    <div class="panel"><h1>Buoy Runner</h1><p id="loadText">Loading…</p></div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="stat"><span class="label">Score</span><span id="score">0</span><span id="mult" class="mult hidden">×2</span></div>
+      <div class="stat"><span class="label">Coins</span><span id="coins">0</span></div>
+      <div class="stat"><span class="label">Distance</span><span id="dist">0 m</span></div>
+      <button id="muteBtn" class="icon hudbtn" aria-label="Mute">🔊</button>
+      <button id="pauseBtn" class="icon hudbtn" aria-label="Pause">❚❚</button>
+    </div>
+    <div id="powers"></div>
+    <div id="toast"></div>
+    <div id="popup"></div>
+    <div id="edgeWarn"></div>
+    <div id="fps" class="hidden"></div>
+  </div>
+
+  <div id="menu" class="screen">
+    <div class="panel wide">
+      <h1>Buoy Runner</h1>
+      <p class="sub">Run the floating walkway. Dodge, jump, slide, grab coins.</p>
+      <h2>Choose a skin</h2>
+      <div id="skins" class="skins"></div>
+      <h2>Difficulty</h2>
+      <div id="diffs" class="diffs" role="group" aria-label="Difficulty"></div>
+      <div class="buttons">
+        <button id="playBtn" class="primary">Play</button>
+        <button id="settingsBtn">Settings</button>
+        <button id="creditsBtn">Credits</button>
+      </div>
+      <p class="best">Best score (<span id="menuDiff">Medium</span>): <span id="menuBest">0</span></p>
+      <p class="help desktop-only">← → or A D: change lane · ↑ W Space: jump · ↓ S: slide · P or Esc: pause</p>
+      <p class="help touch-only">Swipe left or right to change lane, up to jump, down to slide.</p>
+    </div>
+  </div>
+
+  <div id="pause" class="screen">
+    <div class="panel">
+      <h1>Paused</h1>
+      <div class="buttons column">
+        <button id="resumeBtn" class="primary">Resume</button>
+        <button id="restartBtn2">Restart</button>
+        <button id="settingsBtn2">Settings</button>
+        <button id="menuBtn2">Main menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="over" class="screen">
+    <div class="panel">
+      <h1>Game over</h1>
+      <p id="newBest" class="newbest hidden">New high score!</p>
+      <dl class="results">
+        <dt>Score</dt><dd id="finalScore">0</dd>
+        <dt>Distance</dt><dd id="finalDist">0 m</dd>
+        <dt>Coins</dt><dd id="finalCoins">0</dd>
+        <dt>Best</dt><dd id="finalBest">0</dd>
+        <dt>Difficulty</dt><dd id="finalDiff">Medium</dd>
+      </dl>
+      <div class="buttons column">
+        <button id="restartBtn" class="primary">Run again</button>
+        <button id="menuBtn">Main menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings" class="screen">
+    <div class="panel">
+      <h1>Settings</h1>
+      <div class="settings">
+        <label for="set_master">Volume</label><input id="set_master" type="range" min="0" max="100">
+        <label for="set_music">Music</label><input id="set_music" type="range" min="0" max="100">
+        <label for="set_sfx">Sound effects</label><input id="set_sfx" type="range" min="0" max="100">
+        <label class="check"><input id="set_muted" type="checkbox"> Mute all sound</label>
+        <label class="check"><input id="set_reduce" type="checkbox"> Reduce motion (no camera swoops, gentler track bends)</label>
+      </div>
+      <div class="buttons"><button id="settingsBack" class="primary">Done</button></div>
+    </div>
+  </div>
+
+  <div id="credits" class="screen">
+    <div class="panel">
+      <h1>Credits</h1>
+      <p><strong>Buoy Runner</strong></p>
+      <p>Game idea and direction: Farhan</p>
+      <p>Built with Claude</p>
+      <p>Buoy Bot modelled in Blender</p>
+      <p>3D engine: three.js (MIT licence)</p>
+      <p class="dedication">Dedication: (to be written)</p>
+      <div class="buttons"><button id="backBtn" class="primary">Back</button></div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
