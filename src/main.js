@@ -516,7 +516,7 @@ new GLTFLoader().load(
     toMenu();
     snapCamera = true;
   },
-  (e) => { if (e.total) $('loadText').textContent = `Loading… ${Math.round(100 * e.loaded / e.total)}%`; },
+  (e) => { if (e.total && e.loaded <= e.total) $('loadText').textContent = `Loading… ${Math.round(100 * e.loaded / e.total)}%`; },  // compressed downloads can report loaded > total
   (err) => {
     console.error('Could not load the Buoy Bot model', err);
     $('loadText').textContent = 'Could not load the model. Run the game from a local web server, not by opening the file.';
