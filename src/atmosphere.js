@@ -77,9 +77,10 @@ void main() {
     vec2 cell = floor(sp);
     float r = hash(cell);
     vec2 c = fract(sp) - 0.5 - (vec2(hash(cell + 3.1), hash(cell + 7.7)) - 0.5) * 0.7;
-    float star = step(0.86, r) * smoothstep(0.09, 0.0, length(c));
-    star *= 0.6 + 0.4 * sin(uTime * (1.5 + r * 4.0) + r * 60.0);
-    col += vec3(0.9, 0.95, 1.0) * star * uStars * 2.2 * smoothstep(0.0, 0.15, d.y);
+    // Sparse, small and steady, and none low over the sea, so they cannot be mistaken for snow.
+    float star = step(0.94, r) * smoothstep(0.06, 0.0, length(c));
+    star *= 0.8 + 0.2 * sin(uTime * (0.6 + r * 1.2) + r * 60.0);
+    col += vec3(0.9, 0.95, 1.0) * star * uStars * 1.8 * smoothstep(0.08, 0.4, d.y);
   }
   if (d.y > 0.0) {
     vec2 cp = d.xz / (d.y + 0.12) * 1.35 + vec2(uTime * 0.012, uTime * 0.004);
