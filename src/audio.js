@@ -144,6 +144,7 @@ export class GameAudio {
     this._tone(180, 0.5, { type: 'sawtooth', to: 40, vol: 0.18 });
   }
 
+  flow(level) { this._tone(NOTE(72 + level * 3), 0.1, { vol: 0.09, type: 'triangle' }); this._tone(NOTE(79 + level * 3), 0.16, { vol: 0.08, at: 0.07, type: 'triangle' }); }
   near() { this._tone(NOTE(79), 0.08, { vol: 0.08 }); this._tone(NOTE(86), 0.12, { vol: 0.08, at: 0.06 }); }
 
   milestone() {

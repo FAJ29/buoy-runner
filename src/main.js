@@ -153,7 +153,8 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
 const audio = new GameAudio(settings);
 const particles = new Particles(scene);
-const trail = new Particles(scene, 48);
+const trail = new Particles(scene, 48, { glow: 1.7 });
+const sparks = new Particles(scene, 140, { glow: 2.4 });
 const world = new World(scene, quality);
 const water = new Water(scene);
 const atmosphere = new Atmosphere(scene, world, water);
@@ -175,10 +176,12 @@ const g = {
   powers: { speed: 0, shield: 0, magnet: 0, double: 0 },
   mode: 'normal',          // normal | daily | challenge
   runDiffKey: null, seed: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0,
+  flow: 0, flowT: 0, maxFlow: 0, camRoll: 0, camDip: 0, lastX: 0,
   combo: 0, lastCoin: -9, hitstop: 0, hint: null, trailT: 0, missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [],
 };
 const diff = () => (g.runDiffKey === 'tutorial' ? TUTORIAL : DIFFICULTY[g.runDiffKey || g.diffKey]);
-const buzz = (ms) => { if (settings.vibrate && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* not allowed */ } };
+const buzz = (ms) => { if (settings.vibrate) pwa.haptic(ms); };
+pwa.setAudioMode(!!settings.loud);
 const bestKey = () => STORE.best + '.' + (g.runDiffKey || g.diffKey);
 const getBest = () => Number(store.get(bestKey(), 0)) || 0;
 
@@ -206,6 +209,8 @@ function newRun() {
   g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'daily' ? daily.seed() : g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0 });
+  $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
   $('combo').classList.add('hidden');
@@ -221,6 +226,7 @@ function newRun() {
   spawner.reset(diff(), quietZone, g.seed);
   particles.clear();
   trail.clear();
+  sparks.clear();
   weather.set(null, true);
   g.weather = null;
   g.todStart = TOD_FIXED ?? clockTod();
@@ -327,7 +333,10 @@ function hud(force) {
   setText('coins', String(g.coins));
   setText('dist', Math.floor(g.distance) + ' m');
   if (g.mode === 'challenge' && challenge) setText('target', g.score > challenge.score ? 'Beaten!' : String(challenge.score));
-  $('mult').classList.toggle('hidden', !(g.powers.double > 0));
+  const m = mult();
+  $('mult').classList.toggle('hidden', m <= 1);
+  if (m > 1) setText('mult', '×' + m);
+  if (g.flow > 0) $('flowFill').style.width = (100 * g.flowT / FLOW_TIME).toFixed(0) + '%';
   $('lifeBadge').classList.toggle('hidden', !(g.lives > 0));
   for (const [k, r] of Object.entries(powerRows)) {
     const left = g.powers[k];
@@ -432,6 +441,8 @@ function openSettings() {
   $('set_muted').checked = settings.muted;
   $('set_reduce').checked = settings.reduceMotion;
   $('set_vibrate').checked = settings.vibrate;
+  $('set_loud').checked = !!settings.loud;
+  $('loudRow').classList.toggle('hidden', !pwa.hasAudioMode());
   $('set_badge').checked = settings.badge !== false;
   $('badgeRow').classList.toggle('hidden', !('setAppBadge' in navigator));
   $('saveMsg').textContent = '';
@@ -472,9 +483,9 @@ function onInput(action, src) {
   if (g.state === 'intro') {
     if (action === 'pause') pause(true); else endIntro();   // any input skips the intro
   } else if (g.state === 'playing') {
-    if (action === 'left' || action === 'right') { if (player.move(action === 'left' ? -1 : 1)) audio.lane(); }
-    else if (action === 'up') { if (player.jump()) { audio.jump(); g.jumps++; } }
-    else if (action === 'down') { player.slide(); audio.slide(); g.slides++; }
+    if (action === 'left' || action === 'right') { if (player.move(action === 'left' ? -1 : 1)) { audio.lane(); buzz(8); } }
+    else if (action === 'up') { if (player.jump()) { audio.jump(); g.jumps++; buzz(8); } }
+    else if (action === 'down') { player.slide(); audio.slide(); g.slides++; buzz(8); }
     else if (action === 'pause') pause(true);
     if (g.hint && g.hint.answers.includes(action)) endHint();
   } else if (g.state === 'paused') {
@@ -512,6 +523,7 @@ $('shopBack').onclick = toMenu;
 $('shareBtn').onclick = shareRun;
 $('challengeCancel').onclick = () => { challenge = null; if (g.mode === 'challenge') g.mode = 'normal'; refreshMenu(); };
 $('set_vibrate').onchange = (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(30); };
+$('set_loud').onchange = (e) => { settings.loud = e.target.checked; saveSettings(); pwa.setAudioMode(settings.loud); };
 $('copySave').onclick = async () => {
   const code = exportSave();
   $('saveCode').value = code;
@@ -539,14 +551,40 @@ document.addEventListener('visibilitychange', () => {
   else if (g.state !== 'paused') audio.setPaused(false);
 });
 
+// ---------- flow multiplier ----------
+// Close calls, smashes, power-ups and every 10th coin of a streak raise the multiplier one step
+// (up to x5). It lasts FLOW_TIME seconds from the last of them, then drops back to x1.
+const FLOW_TIME = 7, FLOW_MAX = 4;
+const mult = () => (1 + g.flow) * (g.powers.double > 0 ? 2 : 1);
+function addFlow() {
+  if (g.state !== 'playing') return;
+  g.flowT = FLOW_TIME;
+  if (g.flow < FLOW_MAX) {
+    g.flow++;
+    g.maxFlow = Math.max(g.maxFlow, g.flow);
+    audio.flow(g.flow);
+    setText('flowN', '×' + (1 + g.flow));
+    const el = $('flow');
+    el.classList.remove('hidden', 'bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+  }
+}
+function endFlow() {
+  g.flow = 0; g.flowT = 0;
+  $('flow').classList.add('hidden');
+}
+
 // ---------- gameplay events ----------
 const events = {
-  coin() {
+  coin(c) {
     g.coins++;
     g.combo = g.real - g.lastCoin < 0.6 ? g.combo + 1 : 1;
     g.lastCoin = g.real;
     if (g.combo >= 5) { setText('comboN', '×' + g.combo); $('combo').classList.remove('hidden'); }
-    g.score += SCORE.perCoin * (g.powers.double > 0 ? 2 : 1);
+    if (g.combo % 10 === 0) addFlow();
+    g.score += SCORE.perCoin * mult();
+    if (c) sparks.burst(c.x, c.y, c.z, 4, '#ffd84a', { speed: 2.2, up: 2.6, size: 0.07, life: 0.4, grav: 7, spread: 0.3 });
     audio.coin(g.real);
     player.pulseBeacon();
   },
@@ -562,6 +600,8 @@ const events = {
     }
     g.powers[type] = POWERS[type].dur;
     g.powersN++;
+    addFlow();
+    sparks.burst(player.x, player.y + 0.9, player.z, 18, POWERS[type].color, { speed: 4, up: 4, size: 0.06, life: 0.6, grav: 8, spread: 0.6 });
     buzz(25);
     toast(POWERS[type].label + '!', 1.2);
     audio.power(type);
@@ -569,6 +609,7 @@ const events = {
   },
   smash(o) {
     g.smashes++;
+    addFlow();
     buzz(20);
     g.shake = Math.max(g.shake, 0.25);
     audio.smash();
@@ -578,7 +619,8 @@ const events = {
     if (g.real - g.lastNear < 1.2) return;
     g.lastNear = g.real;
     g.nearMisses++;
-    const bonus = SCORE.nearMiss * (g.powers.double > 0 ? 2 : 1);
+    addFlow();
+    const bonus = SCORE.nearMiss * mult();
     g.score += bonus;
     popup(`Close! +${bonus}`);
     buzz(15);
@@ -619,6 +661,7 @@ const events = {
     }
     g.state = 'dying';
     g.dyingT = 0;
+    endFlow();
     g.shake = 0.5;
     g.swoop = null;
     g.swoopPending = 0;
@@ -806,8 +849,17 @@ function updateCamera(dt) {
     camera.position.x += (Math.random() - 0.5) * g.shake * 0.6;
     camera.position.y += (Math.random() - 0.5) * g.shake * 0.6;
   }
+  g.camDip = Math.max(0, g.camDip - dt * 0.9);
+  camera.position.y -= Math.sin(Math.min(1, g.camDip / 0.14) * Math.PI) * 0.09;
   camera.lookAt(p.x * rig.lookFollow + rig.lookX, rig.lookY + p.y * 0.3, p.z + rig.lookZ);
-  const fov = camera.userData.baseFov + (g.powers.speed > 0 && st === 'playing' ? 12 : 0);
+  // Bank into lane changes, and widen the view as the run gets faster.
+  const vx = dt > 0 ? (p.x - g.lastX) / dt : 0;
+  g.lastX = p.x;
+  const chase = st === 'playing' && !g.swoop && !settings.reduceMotion;
+  g.camRoll += ((chase ? clamp(vx * -0.006, -0.05, 0.05) : 0) - g.camRoll) * Math.min(1, dt * 8);
+  camera.rotateZ(g.camRoll);
+  const rush = st === 'playing' && !settings.reduceMotion ? 5 * clamp((g.speed - 14) / 22, 0, 1) : 0;
+  const fov = camera.userData.baseFov + rush + (g.powers.speed > 0 && st === 'playing' ? 12 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) {
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
@@ -831,6 +883,7 @@ function update(rawDt) {
     if (u >= 1) g.swoop = null;
   }
   if (g.hitstop > 0) { g.hitstop -= rawDt; ts *= 0.3; }
+  if (g.state === 'dying' && !settings.reduceMotion) ts *= 0.35;   // the crash plays out in slow motion
   if (g.hint) ts *= player.z - g.hint.o.z < 3.5 ? 0 : 0.3;   // tutorial: wait right in front of it until you act
   g.timeScale = ts;
   const dt = rawDt * ts;
@@ -846,10 +899,15 @@ function update(rawDt) {
     audio.energy = clamp((base - diff().start) / 18, 0, 1);
     const step = g.speed * dt;
     g.distance += step;
-    g.score += step * SCORE.perMeter * (g.powers.double > 0 ? 2 : 1);
+    g.score += step * SCORE.perMeter * mult();
+    if (g.flow > 0 && (g.flowT -= dt) <= 0) endFlow();
     player.z = -g.distance;
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
-    if (player.update(dt, g.speed, 'run', g.powers, g.t)) audio.land();
+    if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
+      audio.land();
+      g.camDip = 0.14;
+      particles.burst(player.x, 0.05, player.z, 6, '#d9c4a0', { speed: 2, up: 1.2, size: 0.1, life: 0.35, spread: 0.5, grav: 4 });
+    }
     spawner.update({ player, dt, t: g.t, speed: g.speed, powers: g.powers }, events);
     if (g.state === 'playing') {
       const w = spawner.weatherAt(g.distance);
@@ -897,11 +955,11 @@ function update(rawDt) {
     hud();
   } else if (g.state === 'dying') {
     g.dyingT += rawDt;
-    g.speed = Math.max(0, g.speed - 40 * rawDt);
-    player.z -= g.speed * rawDt * 0.3;
-    player.root.rotation.x = Math.min(1.2, player.root.rotation.x + rawDt * 5);  // knocked onto its back
-    player.update(rawDt, 0, 'dead', g.powers, g.t);
-    if (g.dyingT >= 0.6) gameOver();
+    g.speed = Math.max(0, g.speed - 40 * dt);
+    player.z -= g.speed * dt * 0.3;
+    player.root.rotation.x = Math.min(1.2, player.root.rotation.x + dt * 5);  // knocked onto its back
+    player.update(dt, 0, 'dead', g.powers, g.t);
+    if (g.dyingT >= (settings.reduceMotion ? 0.6 : 1.0)) gameOver();
   } else if (g.state === 'over') {
     g.overT += rawDt;
     player.root.rotation.x *= Math.exp(-rawDt * 5);                         // gets back up
@@ -911,6 +969,7 @@ function update(rawDt) {
   }
   particles.update(dt);
   trail.update(dt);
+  sparks.update(dt);
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
   atmosphere.update(g.todStart + g.distance / DAY_LENGTH, weather, g.real);
@@ -921,6 +980,8 @@ function update(rawDt) {
   const pu = post.u;
   pu.uRadial.value += ((g.powers.speed > 0 && g.state === 'playing' && !settings.reduceMotion ? 1 : 0) - pu.uRadial.value) * Math.min(1, rawDt * 6);
   pu.uFlash.value = weather.flash * 0.25;
+  const sat = g.state === 'dying' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;
+  pu.uSaturation.value += (sat - pu.uSaturation.value) * Math.min(1, rawDt * 6);
   updateBend(g.distance, player.z, settings.reduceMotion ? 0.35 : 1);
   updateCamera(rawDt);
 }

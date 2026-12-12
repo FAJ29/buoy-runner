@@ -275,6 +275,7 @@ export class Player {
       }
       const laneOff = LANES[this.lane] - this.x;
       p.tilt = laneOff * -0.2;                            // lean into lane changes
+      if (this.grounded && !(this.sliding > 0)) { p.liftL += Math.max(0, laneOff) * 0.45; p.liftR += Math.max(0, -laneOff) * 0.45; }   // outside arm swings out
       p.yaw = laneOff * -0.18;
     } else if (mode === 'dizzy') {
       p.tilt = Math.sin(t * 4.2) * 0.16;
@@ -358,7 +359,13 @@ export class Player {
     set(this.armR, 'y', p.swingR);
     set(this.armL, 'z', p.liftL);
     set(this.armR, 'z', -p.liftR);
-    if (this.beacon) this.beacon.o.rotation.y = this.beacon.rest.y + t * 2.5;
+    if (this.beacon) {
+      // The beacon lags behind the body: it tips away from a lane change and back on a jump.
+      const laneLag = mode === 'run' ? LANES[this.lane] - this.x : 0;
+      this.beacon.o.rotation.y = this.beacon.rest.y + t * 2.5;
+      this.beacon.o.rotation.z = damp(this.beacon.o.rotation.z, this.beacon.rest.z + clamp(laneLag * 0.45, -0.6, 0.6), 9, dt);
+      this.beacon.o.rotation.x = damp(this.beacon.o.rotation.x, this.beacon.rest.x + clamp(this.vy * 0.035, -0.45, 0.45), 9, dt);
+    }
     if (this.lamp) this.lamp.o.scale.setScalar(1 + this.pulse * 0.7);
 
     // Visor: blink every few seconds; flicker when dizzy.

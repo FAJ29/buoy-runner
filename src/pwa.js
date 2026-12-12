@@ -7,6 +7,37 @@ export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
 export const isStandalone = () => matchMedia('(display-mode: standalone)').matches ||
   matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
 
+// ---------- haptics ----------
+// Android vibrates through navigator.vibrate. iPhone has no vibrate, but toggling a switch-style
+// checkbox makes a light tap (iOS 17.4 and later), so a hidden one is toggled instead.
+let hapticLabel = null;
+export function haptic(ms) {
+  if (navigator.vibrate) { try { navigator.vibrate(ms); } catch { /* not allowed */ } return; }
+  if (!isIOS) return;
+  if (!hapticLabel) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = 'hapticSwitch';
+    input.setAttribute('switch', '');
+    input.tabIndex = -1;
+    hapticLabel = document.createElement('label');
+    hapticLabel.htmlFor = 'hapticSwitch';
+    hapticLabel.setAttribute('aria-hidden', 'true');
+    hapticLabel.style.cssText = 'position:fixed;left:-99px;top:-99px;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden';
+    hapticLabel.appendChild(input);
+    document.body.appendChild(hapticLabel);
+  }
+  hapticLabel.click();
+}
+
+// ---------- sound and the iPhone silent switch ----------
+// 'ambient' mixes with the player's own music and obeys the silent switch; 'playback' is heard
+// even with the switch on.
+export function setAudioMode(loud) {
+  try { if (navigator.audioSession) navigator.audioSession.type = loud ? 'playback' : 'ambient'; } catch { /* not supported */ }
+}
+export const hasAudioMode = () => !!navigator.audioSession;
+
 // ---------- install ----------
 let deferredPrompt = null;
 export function initInstall(onChange) {

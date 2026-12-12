@@ -2,11 +2,12 @@
 import * as THREE from 'three';
 
 export class Particles {
-  constructor(scene, cap = 90) {
+  // glow > 0: unlit and brighter than white, so the particles bloom.
+  constructor(scene, cap = 90, { glow = 0 } = {}) {
     this.cap = cap;
     this.mesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshLambertMaterial({ color: '#ffffff' }),
+      glow ? new THREE.MeshBasicMaterial({ color: new THREE.Color(glow, glow, glow) }) : new THREE.MeshLambertMaterial({ color: '#ffffff' }),
       cap,
     );
     this.mesh.frustumCulled = false;
