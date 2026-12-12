@@ -53,6 +53,18 @@ export const SHOP = {
     { id: 'rainbow', name: 'Rainbow', price: 1000, colors: ['#ff3b3b', '#ffa12b', '#ffe14d', '#3bdc6a', '#3ba7ff', '#9a5cff'] },
   ],
 };
+// Body skins: Engineer is free, the rest are unlocked with banked coins.
+export const SKIN_PRICE = { Engineer: 0, Racer: 250, Astronaut: 500, Explorer: 800 };
+export const skins = {
+  owned: (name) => (SKIN_PRICE[name] || 0) === 0 || shop.owned().has('skin:' + name),
+  buy(name) {
+    if (this.owned(name)) return true;
+    if (!bank.spend(SKIN_PRICE[name])) return false;
+    const o = shop.owned(); o.add('skin:' + name); write(KEYS.owned, [...o]);
+    return true;
+  },
+};
+
 export const SHOP_LABEL = { beacon: 'Beacon colour', trail: 'Trail' };
 
 export const shop = {

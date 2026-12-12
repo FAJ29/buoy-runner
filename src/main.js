@@ -9,7 +9,7 @@ import { bindInput } from './input.js';
 import { GameAudio } from './audio.js';
 import { Particles } from './fx.js';
 import { bendObject, updateBend } from './bend.js';
-import { bank, shop, SHOP, SHOP_LABEL, missions, daily, hints, exportSave, importSave, randomSeed } from './meta.js';
+import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, hints, exportSave, importSave, randomSeed } from './meta.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -118,7 +118,8 @@ const g = {
   timeScale: 1, introT: 0, dyingT: 0, overT: 0, isBest: false, bestAnnounced: false, best: 0,
   nextMilestone: MILESTONE_EVERY, swoop: null, swoopPending: 0, lastNear: -9, swoops: 0, nearMisses: 0,
   diffKey: DIFFICULTY[store.get(STORE.difficulty)] ? store.get(STORE.difficulty) : 'medium',
-  skin: SKINS.includes(store.get(STORE.skin)) ? store.get(STORE.skin) : SKINS[0],
+  skin: SKINS.includes(store.get(STORE.skin)) && skins.owned(store.get(STORE.skin)) ? store.get(STORE.skin) : SKINS[0],
+  lives: 0,
   powers: { speed: 0, shield: 0, magnet: 0, double: 0 },
   mode: 'normal',          // normal | daily | challenge
   runDiffKey: null, seed: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0,
@@ -147,7 +148,7 @@ function setState(s, screen) { g.state = s; show(screen); }
 function newRun() {
   g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   g.seed = g.mode === 'daily' ? daily.seed() : g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
+  Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
   $('combo').classList.add('hidden');
   $('hint').classList.remove('show');
@@ -263,6 +264,7 @@ function hud(force) {
   setText('dist', Math.floor(g.distance) + ' m');
   if (g.mode === 'challenge' && challenge) setText('target', g.score > challenge.score ? 'Beaten!' : String(challenge.score));
   $('mult').classList.toggle('hidden', !(g.powers.double > 0));
+  $('lifeBadge').classList.toggle('hidden', !(g.lives > 0));
   for (const [k, r] of Object.entries(powerRows)) {
     const left = g.powers[k];
     r.row.classList.toggle('hidden', !(left > 0));
@@ -295,17 +297,41 @@ function popup(text) {
 
 // ---------- menu, difficulty, settings ----------
 function selectSkin(name) {
+  if (!skins.owned(name)) return;
   g.skin = name;
   store.set(STORE.skin, name);
   player?.setSkin(name);
-  for (const b of $('skins').children) b.classList.toggle('selected', b.dataset.skin === name);
+  refreshSkins();
+}
+function refreshSkins() {
+  for (const b of $('skins').children) {
+    const s = b.dataset.skin, owned = skins.owned(s);
+    b.classList.toggle('selected', s === g.skin);
+    b.classList.toggle('locked', !owned);
+    const tag = b.querySelector('.price');
+    tag.textContent = owned ? '' : `🪙 ${SKIN_PRICE[s]}`;
+  }
+}
+function tapSkin(s) {
+  audio.unlock();
+  $('menuMsg').textContent = '';
+  if (skins.owned(s)) { audio.click(); selectSkin(s); if (player && !player.act) player.play('wave'); return; }
+  const need = SKIN_PRICE[s] - bank.get();
+  if (need > 0) { audio.click(); $('menuMsg').textContent = `${s} costs ${SKIN_PRICE[s]} coins. ${need} more to go!`; return; }
+  if (skins.buy(s)) {
+    audio.newBest();
+    $('menuMsg').textContent = `${s} unlocked!`;
+    selectSkin(s);
+    if (player && !player.act) player.play('spin');
+    refreshMenu();
+  }
 }
 for (const s of SKINS) {
   const b = document.createElement('button');
   b.className = 'skin';
   b.dataset.skin = s;
-  b.innerHTML = `<img src="assets/thumbs/skin_${s.toLowerCase()}.png" alt=""><span>${s}</span>`;
-  b.onclick = () => { audio.unlock(); audio.click(); selectSkin(s); if (player && !player.act) player.play('wave'); };
+  b.innerHTML = `<img src="assets/thumbs/skin_${s.toLowerCase()}.png" alt=""><span>${s}</span><span class="price"></span>`;
+  b.onclick = () => tapSkin(s);
   $('skins').appendChild(b);
 }
 for (const [k, d] of Object.entries(DIFFICULTY)) {
@@ -326,6 +352,7 @@ function refreshMenu() {
   $('menuBest').textContent = getBest();
   $('menuDiff').textContent = diff().label;
   $('menuBank').textContent = bank.get();
+  refreshSkins();
   const d = daily.state();
   $('dailyInfo').textContent = d.rewarded ? `Today's best: ${d.best}` : `+${50} coins today`;
   renderMissions($('menuMissions'));
@@ -389,8 +416,9 @@ function onInput(action) {
   } else if (g.state === 'menu') {
     if (action === 'confirm' || action === 'up') startRun(challenge ? 'challenge' : 'normal');
     else if (action === 'left' || action === 'right') {
-      const i = SKINS.indexOf(g.skin) + (action === 'left' ? -1 : 1);
-      selectSkin(SKINS[(i + SKINS.length) % SKINS.length]);
+      const own = SKINS.filter((k) => skins.owned(k));
+      const i = own.indexOf(g.skin) + (action === 'left' ? -1 : 1);
+      selectSkin(own[(i + own.length) % own.length]);
       audio.click();
     }
   } else if (g.state === 'over') {
@@ -456,6 +484,15 @@ const events = {
     player.pulseBeacon();
   },
   power(type) {
+    if (type === 'life') {
+      g.lives = 1;
+      g.powersN++;
+      toast('Life ring! Your next crash is forgiven', 2);
+      audio.newBest();
+      buzz([20, 30, 20]);
+      player.play('spin');
+      return;
+    }
     g.powers[type] = POWERS[type].dur;
     g.powersN++;
     buzz(25);
@@ -494,7 +531,19 @@ const events = {
     particles.burst(o.tip, 0.6, o.z, 30, '#a8743f', { speed: 7, up: 8, size: 0.22 });
     particles.burst(o.side * 3.8, -0.5, o.z, 24, '#e8f7ff', { speed: 4, up: 9, size: 0.2, spread: 2 });
   },
-  hit() {
+  hit(o) {
+    if (g.lives > 0) {
+      // Life ring used: clear the way, a moment of shield, keep running.
+      g.lives = 0;
+      spawner.clearNear(player.z, 30);
+      g.powers.shield = Math.max(g.powers.shield, 2);
+      g.shake = Math.max(g.shake, 0.35);
+      buzz(40);
+      audio.smash();
+      toast('Saved by the life ring!', 1.6);
+      particles.burst(player.x, 1, player.z - 0.5, 18, '#ff3b2f', { speed: 4, up: 6, size: 0.14 });
+      return;
+    }
     g.state = 'dying';
     g.dyingT = 0;
     g.shake = 0.5;

@@ -27,7 +27,8 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 
 Pick a skin and Easy, Medium or Hard on the start screen.
 
-Coins you grab are saved in a coin bank. Spend them in the Shop on beacon colours and trails. Three
+Coins you grab are saved in a coin bank. Spend them on the Racer, Astronaut and Explorer skins, or in the Shop on beacon colours and trails.
+Very rarely a life ring floats by: it forgives one crash in that run. Three
 missions on the start screen pay extra coins. The Daily Run is the same course for everyone that day.
 After a run, **Challenge a friend** shares a link that gives them your exact course and your score to
 beat. Settings has a save code to move your coins to another device.

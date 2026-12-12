@@ -134,6 +134,19 @@ function shipMeshes(markerMat) {
   return { boatMesh, markers };
 }
 
+// Life ring: the rare one-run extra life.
+function lifeMesh() {
+  const g = new THREE.Group();
+  const red = new THREE.MeshBasicMaterial({ color: '#ff3b2f' }), white = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  for (let i = 0; i < 4; i++) {
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.15, 8, 10, Math.PI / 2), i % 2 ? white : red);
+    arc.rotation.z = (i * Math.PI) / 2;
+    g.add(arc);
+  }
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.04, 6, 28), new THREE.MeshBasicMaterial({ color: '#ffe14d' })));
+  return g;
+}
+
 function pickupMesh(type) {
   const c = POWERS[type].color;
   const parts = [];
@@ -196,6 +209,11 @@ export class Spawner {
         this.pickups.push({ type: t, mesh: m, on: false });
       }
     }
+    this.life = { type: 'life', mesh: lifeMesh(), on: false };
+    this.life.mesh.visible = false;
+    bendObject(this.life.mesh);
+    scene.add(this.life.mesh);
+    this.pickups.push(this.life);
     this._m = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
     this._v = new THREE.Vector3();
@@ -214,6 +232,8 @@ export class Spawner {
     this.coinMesh.instanceMatrix.needsUpdate = true;
     this.nextZ = -45;
     this.nextPickup = 260 + R() * 150;
+    this.lifeSpawned = false;
+    this.life.on = false; this.life.mesh.visible = false;
     this.lastSpecial = 0;
   }
 
@@ -268,8 +288,16 @@ export class Spawner {
   }
 
   _pickup(lane, z) {
-    const p = pick(this.pickups);          // drawn from all types, so the course does not depend on what is still on screen
+    // Drawn from all types, so the course does not depend on what is still on screen.
+    // About 1 in 20 power-up spots becomes a Life ring instead, at most one per run.
+    const rare = R() < 0.05;
+    const p = pick(this.pickups.filter((x) => x !== this.life));
+    if (rare && !this.lifeSpawned) { this.lifeSpawned = true; this._place(this.life, lane, z); return; }
     if (p.on) return;
+    this._place(p, lane, z);
+  }
+
+  _place(p, lane, z) {
     Object.assign(p, { on: true, x: LANES[lane], y: 1.0, z });
     p.mesh.visible = true;
   }
