@@ -418,7 +418,9 @@ $('muteBtn').onclick = () => { audio.unlock(); settings.muted = !settings.muted;
 updateMute();
 
 // ---------- input ----------
-function onInput(action) {
+function onInput(action, src) {
+  // Swipes steer the bot only during a run; on menus a stray swipe or scroll does nothing.
+  if (src === 'swipe' && !['intro', 'playing'].includes(g.state)) return;
   if (g.state === 'intro') {
     if (action === 'pause') pause(true); else endIntro();   // any input skips the intro
   } else if (g.state === 'playing') {
@@ -430,7 +432,7 @@ function onInput(action) {
   } else if (g.state === 'paused') {
     if (action === 'pause' || action === 'confirm') pause(false);
   } else if (g.state === 'menu') {
-    if (action === 'confirm' || action === 'up') startRun(challenge ? 'challenge' : 'normal');
+    if (action === 'confirm') startRun(challenge ? 'challenge' : 'normal');   // Enter or controller A, like pressing Play
     else if (action === 'left' || action === 'right') {
       const own = SKINS.filter((k) => skins.owned(k));
       const i = own.indexOf(g.skin) + (action === 'left' ? -1 : 1);
