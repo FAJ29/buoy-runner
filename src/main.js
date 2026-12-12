@@ -13,7 +13,7 @@ import * as pwa from './pwa.js';
 import { bendObject, updateBend } from './bend.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
-import { Atmosphere, clockTod } from './atmosphere.js';
+import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed, stats, trophies, TROPHIES } from './meta.js';
 
@@ -34,7 +34,7 @@ let challenge = null;
   }
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const DAY_LENGTH = 2600;
+const DAY_LENGTH = 2000;   // every run starts at midday; sunset comes at about 840 m, night at 1200 m
 const TOD_FIXED = params.has('tod') ? Number(params.get('tod')) : null;   // ?tod=0.6 pins the time of day (testing)
 
 const store = {
@@ -162,7 +162,7 @@ const world = new World(scene, quality);
 const water = new Water(scene);
 const atmosphere = new Atmosphere(scene, world, water);
 const weather = new Weather(scene, camera, world);
-atmosphere.update(TOD_FIXED ?? clockTod(), weather, 0);
+atmosphere.update(TOD_FIXED ?? 0, weather, 0);
 resize();
 const spawner = new Spawner(scene, quality, particles);
 const spray = new Particles(scene, 200);
@@ -240,7 +240,7 @@ function newRun() {
   g.zone = 'sea';
   weather.set(null, true);
   g.weather = null;
-  g.todStart = TOD_FIXED ?? clockTod();
+  g.todStart = TOD_FIXED ?? 0;
   hud(true);
 }
 
