@@ -6,6 +6,16 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 
 **Play:** https://faj29.github.io/buoy-runner/
 
+## Screenshots
+
+| Start screen and skins | Power-ups (magnet and score x2) | Crashing into a crate |
+| --- | --- | --- |
+| ![Start screen with the four skins](docs/screenshots/menu-skins.jpg) | ![Running with the magnet and score x2 power-ups](docs/screenshots/power-ups.jpg) | ![Buoy Bot tumbling after hitting a crate](docs/screenshots/crash.jpg) |
+
+| Phone: start screen | Phone: crane net ahead | Phone: shield pickup |
+| --- | --- | --- |
+| <img src="docs/screenshots/phone-menu.jpg" width="240" alt="Start screen on a phone"> | <img src="docs/screenshots/phone-crane.jpg" width="240" alt="Running toward the crane net on a phone"> | <img src="docs/screenshots/phone-shield-pickup.jpg" width="240" alt="Shield power-up ahead on a phone"> |
+
 ## Controls
 
 | Action | Keyboard | Touch |
