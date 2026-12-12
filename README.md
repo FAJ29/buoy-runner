@@ -8,23 +8,27 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 
 ## Screenshots
 
-| A sunny run past the floating solar farm | Sunset in the offshore wind park | Night: glowing lamps and moonlight |
+| A sunny run past the floating solar farm | Sunset in the container harbour | Night: glowing lamps and moonlight |
 | --- | --- | --- |
-| ![Running at midday past floating solar islands with the x5 flow multiplier](docs/screenshots/sunny-solar.jpg) | ![Sunset sky over wind turbines, lamps glowing along the walkway](docs/screenshots/sunset-wind.jpg) | ![Night run with glowing walkway lamps and a moonlit sea](docs/screenshots/night-lamps.jpg) |
+| ![Running at midday past floating solar islands with the x5 flow multiplier](docs/screenshots/sunny-solar.jpg) | ![Sunset over the container harbour, lamps glowing along the quay](docs/screenshots/sunset-harbour.jpg) | ![Night run with glowing walkway lamps and a moonlit sea](docs/screenshots/night-lamps.jpg) |
 
-| The whale breaches every 500 m | Rogue drone boss chase | Snow | Rain |
-| --- | --- | --- | --- |
-| ![A blocky whale leaps out of the sea beside the walkway](docs/screenshots/whale.jpg) | ![The rogue cargo drone drops gates across the walkway in the wind park](docs/screenshots/boss.jpg) | ![Running through snow toward a giant snowball](docs/screenshots/snow.jpg) | ![Running in the rain](docs/screenshots/rain.jpg) |
-
-| Start screen: coin bank, Daily Run, missions | Shop: colours, trails and power-up upgrades | Trophies and stats |
+| The whale breaches every 500 m | Rogue drone boss chase in the oil field | Ice field |
 | --- | --- | --- |
-| ![Start screen with coin bank, skin prices, Daily Run, Trophies and missions](docs/screenshots/menu.jpg) | ![Shop with beacon colours, trails and power-up upgrades priced in coins](docs/screenshots/shop.jpg) | ![Trophies page with 12 of 21 trophies earned](docs/screenshots/trophies.jpg) |
+| ![A blocky whale leaps out of the sea beside the walkway](docs/screenshots/whale.jpg) | ![The rogue cargo drone drops barriers across the steel deck past an oil rig](docs/screenshots/boss.jpg) | ![Running on the ice deck past icebergs](docs/screenshots/ice.jpg) |
+
+| Snow | Rain | Start screen: coin bank, Daily Run, missions |
+| --- | --- | --- |
+| ![Running through snow toward a giant snowball](docs/screenshots/snow.jpg) | ![Running in the rain](docs/screenshots/rain.jpg) | ![Start screen with coin bank, skin prices, Daily Run, Trophies and missions](docs/screenshots/menu.jpg) |
+
+| Shop: colours, trails and power-up upgrades | Trophies and stats |
+| --- | --- |
+| ![Shop with beacon colours, trails and power-up upgrades priced in coins](docs/screenshots/shop.jpg) | ![Trophies page with 12 of 21 trophies earned](docs/screenshots/trophies.jpg) |
 
 | Phone: a run | Phone: game over |
 | --- | --- |
 | <img src="docs/screenshots/phone-run.jpg" width="260" alt="Phone run entering the floating solar farm"> | <img src="docs/screenshots/phone-game-over.jpg" width="260" alt="Game over screen with Share score card and Challenge a friend"> |
 
-Screenshots are from v23, taken in a headless browser (software rendering), so they show the look but not the frame rate.
+Screenshots are from v24, taken in a headless browser (software rendering), so they show the look but not the frame rate.
 
 ## Controls
 
@@ -56,7 +60,9 @@ After a run, **Challenge a friend** shares a link that gives them your exact cou
 - **Weather.** Rain brings lightning that strikes a glowing lane. Snow brings giant snowballs you must dodge.
 - **Seagulls.** Low flocks appear after 600 m: slide under them.
 - **Rogue drone.** From 1500 m, and every 1700 m after that, a cargo drone flies ahead for 620 m and drops crates, bars and gates onto lanes marked in red. Outlast it for 100 coins.
-- **Scenery.** A whale breaches every 500 m, dolphin pods leap beside the walkway, and the route passes a floating solar farm and an offshore wind park. The scenery is for show only: it does not change the course, so challenge links stay fair.
+- **Biomes.** After the open sea the route cycles through a floating solar farm, a container harbour (concrete quay, barges, gantry cranes), an oil field (steel deck, rigs with burning flares), an offshore wind park and an ice field (ice deck, icebergs, penguins on floes).
+- **Wildlife.** A whale breaches every 500 m and dolphin pods leap beside the walkway.
+- Biomes and wildlife are for show only: lanes, obstacles and collisions stay the same, so challenge links stay fair.
 
 ### Look and feel
 
