@@ -54,7 +54,8 @@ export class GameAudio {
         this.tracks[name] = { bus, step: 0, next: ctx.currentTime + 0.1, until: name === this.want ? Infinity : 0 };
       }
     }
-    if (this.ctx.state === 'suspended' && !this.paused) this.ctx.resume();
+    // iOS reports 'interrupted' after a call or the app going to the background; resume that too.
+    if (this.ctx.state !== 'running' && this.ctx.state !== 'closed' && !this.paused) this.ctx.resume().catch(() => {});
   }
 
   applyLevels() {
@@ -68,8 +69,8 @@ export class GameAudio {
   setPaused(p) {
     this.paused = p;
     if (!this.ctx) return;
-    if (p) this.ctx.suspend();
-    else this.ctx.resume();
+    if (p) this.ctx.suspend().catch(() => {});
+    else this.ctx.resume().catch(() => {});
   }
 
   // ---------- building blocks ----------
@@ -212,18 +213,21 @@ export class GameAudio {
     }
   }
 
+  // Kept in the 130 Hz to 2 kHz range that phone speakers actually play, and never silent for a
+  // whole step, so it does not seem to cut in and out on a phone.
   _menuStep(i, at, dur, bus) {
     const chord = MENU_CHORDS[Math.floor(i / 8)];
     if (i % 8 === 0) {
-      this._tone(NOTE(chord[0] - 12), dur * 7.5, { type: 'triangle', vol: 0.3, at, attack: 0.04, bus });   // long bass note
-      for (const n of chord.slice(1)) this._tone(NOTE(n), dur * 7.8, { type: 'sine', vol: 0.05, at, attack: 0.6, bus });  // pad
-      this._noise(dur * 8, { freq: 500, to: 250, vol: 0.05, type: 'lowpass', at, bus });                   // a wave washing in
+      this._tone(NOTE(chord[0]), dur * 7.5, { type: 'triangle', vol: 0.26, at, attack: 0.04, bus });            // bass, an octave up
+      for (const n of chord.slice(1)) this._tone(NOTE(n), dur * 7.8, { type: 'triangle', vol: 0.06, at, attack: 0.5, bus });  // pad
+      this._noise(dur * 8, { freq: 700, to: 300, vol: 0.06, type: 'lowpass', at, bus });                        // a wave washing in
     }
-    if (i % 8 === 4) this._tone(NOTE(chord[0] - 12), dur * 3.5, { type: 'triangle', vol: 0.18, at, bus });
-    this._tone(NOTE(chord[MENU_ARP[i % 8]] + 12), dur * 1.6, { type: 'triangle', vol: 0.06, at, bus });   // arpeggio
-    if (i % 2 === 1) this._noise(0.05, { freq: 6000, vol: 0.025, type: 'highpass', at, bus });              // soft shaker
+    if (i % 4 === 2) this._tone(NOTE(chord[0]), dur * 1.5, { type: 'triangle', vol: 0.16, at, bus });
+    this._tone(NOTE(chord[MENU_ARP[i % 8]] + 12), dur * 1.4, { type: 'square', vol: 0.045, at, bus });       // plucky arpeggio
+    if (i % 4 === 2) this._noise(0.08, { freq: 2200, vol: 0.06, q: 0.8, at, bus });                             // soft clap
+    if (i % 2 === 1) this._noise(0.05, { freq: 6000, vol: 0.04, type: 'highpass', at, bus });                  // shaker
     const m = MENU_MELODY[i];
-    if (m) this._tone(NOTE(m), dur * 1.8, { type: 'sine', vol: 0.1, at, attack: 0.02, bus });
+    if (m) this._tone(NOTE(m), dur * 1.8, { type: 'triangle', vol: 0.17, at, attack: 0.02, bus });
   }
 
   _musicStep(i, at, dur, bus) {

@@ -15,6 +15,9 @@ export const DIFFICULTY = {
   hard: { label: 'Hard', start: 17, rise: 17, ease: 1700, linear: 0.0008, unlock: 0.55, startStage: 3, gap: 0.88 },
 };
 
+// Tutorial: slow, roomy, and every obstacle type arrives early so each hint shows once.
+export const TUTORIAL = { label: 'Tutorial', start: 9, rise: 5, ease: 2400, linear: 0.0004, unlock: 0.3, startStage: 0, gap: 1.45 };
+
 export function speedAt(diff, d) {
   return diff.start + diff.rise * (1 - Math.exp(-d / diff.ease)) + diff.linear * d;
 }

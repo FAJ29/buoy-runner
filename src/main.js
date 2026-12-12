@@ -1,7 +1,7 @@
 // Buoy Runner: game state, main loop, camera, sound hooks and HUD.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, MILESTONE_EVERY, speedAt } from './config.js';
+import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, speedAt } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
 import { Spawner, stageAt } from './spawner.js';
@@ -9,7 +9,7 @@ import { bindInput } from './input.js';
 import { GameAudio } from './audio.js';
 import { Particles } from './fx.js';
 import { bendObject, updateBend } from './bend.js';
-import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, hints, exportSave, importSave, randomSeed } from './meta.js';
+import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed } from './meta.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -125,7 +125,7 @@ const g = {
   runDiffKey: null, seed: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0,
   combo: 0, lastCoin: -9, hitstop: 0, hint: null, trailT: 0, missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [],
 };
-const diff = () => DIFFICULTY[g.runDiffKey || g.diffKey];
+const diff = () => (g.runDiffKey === 'tutorial' ? TUTORIAL : DIFFICULTY[g.runDiffKey || g.diffKey]);
 const buzz = (ms) => { if (settings.vibrate && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* not allowed */ } };
 const bestKey = () => STORE.best + '.' + (g.runDiffKey || g.diffKey);
 const getBest = () => Number(store.get(bestKey(), 0)) || 0;
@@ -146,7 +146,8 @@ function show(id) {
 function setState(s, screen) { g.state = s; show(screen); }
 
 function newRun() {
-  g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'challenge' && challenge ? challenge.diff : null;
+  g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
+  hintsSeen = new Set();
   g.seed = g.mode === 'daily' ? daily.seed() : g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -186,7 +187,7 @@ function endIntro() {
 }
 
 function toMenu() {
-  if (g.mode === 'daily') g.mode = 'normal';
+  if (g.mode === 'daily' || g.mode === 'tutorial') g.mode = 'normal';
   audio.setPaused(false);
   newRun();
   audio.startMusic('menu');
@@ -209,13 +210,13 @@ function pause(on) {
 function gameOver() {
   checkMissions(true);
   const banked = bank.add(g.coins);
-  g.isBest = g.score > g.best && g.score > 0;
+  g.isBest = g.mode !== 'tutorial' && g.score > g.best && g.score > 0;
   if (g.isBest) { g.best = Math.floor(g.score); store.set(bestKey(), g.best); }
   $('finalScore').textContent = Math.floor(g.score);
   $('finalDist').textContent = Math.floor(g.distance) + ' m';
   $('finalCoins').textContent = g.coins;
   $('finalBest').textContent = g.best;
-  $('finalDiff').textContent = diff().label + (g.mode === 'daily' ? ' (Daily Run)' : g.mode === 'challenge' ? ' (Challenge)' : '');
+  $('finalDiff').textContent = (g.mode === 'tutorial' ? 'Tutorial' : diff().label) + (g.mode === 'daily' ? ' (Daily Run)' : g.mode === 'challenge' ? ' (Challenge)' : '');
   $('finalBank').textContent = banked;
   $('newBest').classList.toggle('hidden', !g.isBest);
   const lines = [];
@@ -236,7 +237,7 @@ function gameOver() {
   $('shareBtn').textContent = g.mode === 'daily' ? 'Share score' : 'Challenge a friend';
   g.overT = 0;
   spawner.clearNear(player.z, 14);
-  audio.stopMusic();
+  audio.startMusic('menu');   // no silent gap after a run
   if (g.isBest) audio.newBest();
   setState('over', 'over');
 }
@@ -438,6 +439,7 @@ canvas.addEventListener('pointerdown', () => { if (g.state === 'intro') endIntro
 
 $('playBtn').onclick = () => startRun(challenge ? 'challenge' : 'normal');
 $('dailyBtn').onclick = () => startRun('daily');
+$('tutorialBtn').onclick = () => startRun('tutorial');
 $('restartBtn').onclick = () => startRun();
 $('restartBtn2').onclick = () => startRun();
 $('shopBtn').onclick = openShop;
@@ -571,8 +573,9 @@ const HINTS = {
   barrel: { text: touch ? 'Barrel! Jump it or swipe aside' : 'Barrel! Jump it or change lane', answers: ['up', 'left', 'right'] },
   crane: { text: touch ? 'Swipe down to slide under the net!' : 'Press ↓ to slide under the net!', answers: ['down', 'left', 'right'] },
 };
-let hintsSeen = hints.seen();
+let hintsSeen = new Set();   // per tutorial run
 function updateHint() {
+  if (g.mode !== 'tutorial') return;
   if (g.hint) {
     const o = g.hint.o;
     if (!o.on || !o.live || o.z - 1 > player.z) endHint();
@@ -594,8 +597,7 @@ function updateHint() {
 }
 function endHint() {
   if (!g.hint) return;
-  hints.mark(g.hint.type);
-  hintsSeen = hints.seen();
+  hintsSeen.add(g.hint.type);
   g.hint = null;
   $('hint').classList.remove('show');
 }
@@ -757,7 +759,7 @@ function update(rawDt) {
     if (u >= 1) g.swoop = null;
   }
   if (g.hitstop > 0) { g.hitstop -= rawDt; ts *= 0.3; }
-  if (g.hint) ts *= 0.3;
+  if (g.hint) ts *= player.z - g.hint.o.z < 3.5 ? 0 : 0.3;   // tutorial: wait right in front of it until you act
   g.timeScale = ts;
   const dt = rawDt * ts;
   g.t += dt;
