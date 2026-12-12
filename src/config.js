@@ -38,6 +38,7 @@ export const STAGES = [
   { at: 0, feature: 'basic', text: '' },
   { at: 250, feature: 'gate', text: 'High bars ahead: slide under!' },
   { at: 450, feature: 'gap', text: 'Broken planks: jump the gaps!' },
+  { at: 600, feature: 'gull', text: 'Seagulls! Slide under the flock' },
   { at: 700, feature: 'double', text: 'Double rows unlocked' },
   { at: 900, feature: 'barrel', text: 'Rolling barrels incoming!' },
   { at: 1150, feature: 'triple', text: 'Triple rows unlocked' },

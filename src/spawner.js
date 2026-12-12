@@ -15,7 +15,12 @@ const HIT = {
   barrel: { hw: 0.5, y0: 0, y1: 0.9, hd: 0.45 },     // rolls toward you: jump or dodge
   crane: { hw: 0.65, y0: 0.9, y1: 2.2, hd: 0.3 },    // swinging net: slide under or time it
   ship: { hw: 1, y0: 0, y1: 1.2, hd: 1.3 },          // wreck across 1-2 lanes: dodge or jump
+  gull: { hw: 0.95, y0: 0.85, y1: 2.2, hd: 0.7 },    // low flock of seagulls: slide under or dodge
+  snowball: { hw: 0.9, y0: 0, y1: 1.9, hd: 0.9 },    // snow only: giant snowball rolls at you, dodge it
+  bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },         // rain only: lightning strikes the glowing lane
 };
+const SNOWBALL_SPEED = 6;
+const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
 
 const BARREL_SPEED = 7;
 const CRANE = { pivotY: 5.2, reach: 3.5, amp: 0.56, w: 2.6 };
@@ -46,12 +51,67 @@ function obstacleGeometry(type) {
       p.push(box(0.42, 0.06, l, '#a8743f', x, 0.035, s * (1.0 - l / 2)));
     }
     for (const s of [-1, 1]) p.push(box(2.0, 0.05, 0.08, '#ffc400', 0, 0.03, s * 1.05)); // hazard edge
+  } else if (type === 'snowball') {
+    const ball = new THREE.IcosahedronGeometry(0.95, 1);       // faceted, matches the blocky look
+    const c = new THREE.Color('#f4f8fb'), c2 = new THREE.Color('#c9d8e4');
+    const n = ball.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const k = Math.floor(i / 3) % 4 === 0 ? c2 : c; col.set([k.r, k.g, k.b], i * 3); }
+    ball.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    ball.computeBoundingSphere();
+    return ball;
   } else if (type === 'barrel') {
     p.push(cyl(0.45, 1.1, '#9a6431', 0, 0, 0, 12, 0, Math.PI / 2));
     for (const x of [-0.38, 0.38]) p.push(cyl(0.465, 0.08, '#3a2a1a', x, 0, 0, 12, 0, Math.PI / 2));
     p.push(cyl(0.3, 1.12, '#b47a42', 0, 0, 0, 12, 0, Math.PI / 2));
   }
   return merged(p);
+}
+
+// A low flock: three gulls with wings that flap.
+function gullMeshes() {
+  const g = new THREE.Group();
+  const bodyGeo = merged([
+    box(0.22, 0.2, 0.6, '#f7f7f2', 0, 0, 0), box(0.18, 0.18, 0.2, '#f7f7f2', 0, 0.08, -0.36),
+    box(0.06, 0.05, 0.14, '#ffb020', 0, 0.06, -0.52), box(0.2, 0.05, 0.2, '#9aa3ad', 0, 0.02, 0.36),
+    box(0.04, 0.04, 0.04, '#111111', 0.08, 0.13, -0.42), box(0.04, 0.04, 0.04, '#111111', -0.08, 0.13, -0.42),
+  ]);
+  const wingGeo = merged([box(0.62, 0.04, 0.3, '#dfe3e8', 0.31, 0, 0), box(0.2, 0.045, 0.24, '#3a3f46', 0.58, 0, 0.02)]);
+  g.userData.birds = [];
+  for (const [x, y, z] of [[-0.45, 1.35, 0], [0.4, 1.6, 0.6], [0.05, 1.15, 1.1]]) {
+    const b = new THREE.Group();
+    b.add(new THREE.Mesh(bodyGeo, vcMaterial));
+    const wl = new THREE.Mesh(wingGeo, vcMaterial), wr = new THREE.Mesh(wingGeo, vcMaterial);
+    wr.scale.x = -1;
+    b.add(wl, wr);
+    b.position.set(x, y, z);
+    b.scale.setScalar(1.5);
+    b.userData = { wl, wr, y, ph: Math.random() * 6 };
+    g.add(b);
+    g.userData.birds.push(b);
+  }
+  return g;
+}
+
+// Lightning: a glowing lane strip (the warning) and the bolt itself.
+function boltMeshes() {
+  const g = new THREE.Group();
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.04, 7, 1, 1, 6),
+    new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.45, depthWrite: false }));
+  strip.position.set(0, 0.05, 1.5);
+  const parts = [];
+  let x = 0;
+  for (let i = 0; i < 7; i++) {
+    const nx = (i % 2 ? 0.35 : -0.35) * (0.6 + (i % 3) * 0.2);
+    const y = 12 - i * 1.75;
+    parts.push(box(0.3, 1.9, 0.3, '#fffbe0', (x + nx) / 2, y - 0.9, 0, 0, 0, (nx - x) * 0.5));
+    x = nx;
+  }
+  const bolt = new THREE.Mesh(merged(parts), new THREE.MeshBasicMaterial({ color: '#fff6b0' }));
+  const scorch = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.03, 14), new THREE.MeshBasicMaterial({ color: '#2a2018' }));
+  scorch.position.y = 0.04;
+  g.add(strip, bolt, scorch);
+  g.userData = { strip, bolt, scorch };
+  return g;
 }
 
 function craneMeshes() {
@@ -185,7 +245,7 @@ export class Spawner {
     this.quality = quality;
     this.particles = particles;
     this.geos = {};
-    for (const t of ['barrier', 'gate', 'block', 'gap', 'barrel']) this.geos[t] = obstacleGeometry(t);
+    for (const t of ['barrier', 'gate', 'block', 'gap', 'barrel', 'snowball']) this.geos[t] = obstacleGeometry(t);
     this.obstacles = [];
     this.markerMat = new THREE.MeshBasicMaterial({ map: warningTexture(), transparent: true, opacity: 0.9, depthWrite: false });
 
@@ -233,6 +293,14 @@ export class Spawner {
     this.nextZ = -45;
     this.nextPickup = 260 + R() * 150;
     this.lifeSpawned = false;
+    // Weather spells: rain or snow for a few hundred metres, then clear again.
+    this.spells = [];
+    let wd = 450 + R() * 300;
+    for (let i = 0; i < 40; i++) {
+      const len = 320 + R() * 160;
+      this.spells.push({ from: wd, to: wd + len, type: R() < 0.5 ? 'rain' : 'snow' });
+      wd += len + 450 + R() * 400;
+    }
     this.life.on = false; this.life.mesh.visible = false;
     this.lastSpecial = 0;
   }
@@ -250,6 +318,10 @@ export class Spawner {
       o = { type };
       if (type === 'crane') {
         mesh = craneMeshes();
+      } else if (type === 'gull') {
+        mesh = gullMeshes();
+      } else if (type === 'bolt') {
+        mesh = boltMeshes();
       } else if (type === 'ship') {
         const s = shipMeshes(this.markerMat);
         mesh = s.boatMesh;
@@ -273,7 +345,7 @@ export class Spawner {
     Object.assign(o, { on: true, flying: false, passed: false, lane, x: LANES[lane], cx: LANES[lane], z,
       vx: 0, vy: 0, spin: 0, live: true });
     o.mesh.visible = true;
-    o.mesh.position.set(o.x, type === 'barrel' ? 0.45 : 0, z);
+    o.mesh.position.set(o.x, type === 'barrel' ? 0.45 : type === 'snowball' ? 0.95 : 0, z);
     o.mesh.rotation.set(0, 0, 0);
     return o;
   }
@@ -313,6 +385,8 @@ export class Spawner {
     const F = new Set(STAGES.slice(0, st + 1).map((s) => s.feature));
     const special = d - this.lastSpecial > 70;
     const r = R();
+    const w = this.weatherAt(d), wr = R();
+    if (w && special && wr < 0.4) return w === 'rain' ? this._boltRow(z, d) : this._snowballRow(z, d);
     if (special && F.has('ship') && r < 0.14) return this._shipRow(z, d);
     if (special && F.has('crane') && r < 0.26) return this._craneRow(z, d);
     if (special && F.has('barrel') && r < 0.4) return this._barrelRow(z, d);
@@ -320,6 +394,7 @@ export class Spawner {
     const types = ['barrier', 'block'];
     if (F.has('gate')) types.push('gate');
     if (F.has('gap')) types.push('gap');
+    if (F.has('gull')) types.push('gull');
     let count = 1;
     if (F.has('triple')) count = R() < 0.45 ? 3 : 2;
     else if (F.has('double')) count = R() < 0.6 ? 2 : 1;
@@ -413,6 +488,33 @@ export class Spawner {
     return 28;
   }
 
+  weatherAt(d) {
+    for (const s of this.spells) if (d >= s.from && d < s.to) return s.type;
+    return null;
+  }
+
+  _snowballRow(z, d) {
+    // Rolls back toward the runner like a barrel, but too big to jump: change lane.
+    const lane = pick([0, 1, 2]);
+    const o = this._obstacle('snowball', lane, z - 24);
+    o.rolling = false;
+    this._coinLine((lane + 1 + (R() < 0.5 ? 1 : 0)) % 3, z - 24);
+    this.lastSpecial = d;
+    return 24;
+  }
+
+  _boltRow(z, d) {
+    // The lane glows from far away; the bolt lands about a second before you get there.
+    const lane = pick([0, 1, 2]);
+    const o = this._obstacle('bolt', lane, z - 8);
+    Object.assign(o, { live: false, struck: false });
+    const u = o.mesh.userData;
+    u.strip.visible = true; u.bolt.visible = false; u.scorch.visible = false;
+    this._coinLine(pick([0, 1, 2].filter((l) => l !== lane)), z - 8, 6);
+    this.lastSpecial = d;
+    return 16;
+  }
+
   gapFor(d, speed) {
     return (Math.max(13, 27 - d / 150) + speed * 0.35) * this.diff.gap;
   }
@@ -420,7 +522,7 @@ export class Spawner {
   // Build one of every obstacle and compile its shaders up front, so the first
   // ship or crane of a run does not stall a frame.
   warm(renderer, camera, extra = []) {
-    const made = ['barrier', 'gate', 'block', 'gap', 'barrel', 'crane', 'ship'].map((t) => this._obstacle(t, 1, -20));
+    const made = ['barrier', 'gate', 'block', 'gap', 'barrel', 'crane', 'ship', 'gull', 'snowball', 'bolt'].map((t) => this._obstacle(t, 1, -20));
     made.forEach((o) => o.markers?.forEach((m) => { m.visible = true; }));
     for (const p of this.pickups) p.mesh.visible = true;
     const hidden = extra.filter((o) => !o.visible);
@@ -531,6 +633,36 @@ export class Spawner {
       const cy = CRANE.pivotY - Math.cos(a) * CRANE.reach;
       o.hit.y0 = cy - 0.65;
       o.hit.y1 = cy + 0.65;
+    } else if (o.type === 'snowball') {
+      if (!o.rolling && pz - o.z < 80) o.rolling = true;
+      if (o.rolling) {
+        o.z += SNOWBALL_SPEED * dt;
+        o.mesh.position.z = o.z;
+        o.mesh.rotation.x += (SNOWBALL_SPEED / 0.95) * dt;
+      }
+    } else if (o.type === 'gull') {
+      for (const b of o.mesh.userData.birds) {
+        const u = b.userData;
+        const f = Math.sin(t * 14 + u.ph) * 0.7;
+        u.wl.rotation.z = f; u.wr.rotation.z = -f;
+        b.position.y = u.y + Math.sin(t * 3 + u.ph) * 0.08;
+      }
+      if (pz - o.z < 40) { o.z += 3 * dt; o.mesh.position.z = o.z; }   // they flap toward you
+    } else if (o.type === 'bolt') {
+      const u = o.mesh.userData;
+      const ttr = (pz - o.z) / Math.max(speed, 1);
+      if (!o.struck) {
+        u.strip.material.opacity = 0.3 + 0.3 * (Math.sin(t * 12) > 0 ? 1 : 0);
+        if (ttr <= BOLT_STRIKE) {
+          o.struck = true; o.live = true; o.strikeT = t;
+          u.bolt.visible = true; u.scorch.visible = true;
+          this.particles?.burst(o.cx, 0.4, o.z, 18, '#fff3a0', { speed: 6, up: 7, size: 0.12, life: 0.6 });
+          on.bolt?.(o);
+        }
+      } else {
+        u.bolt.visible = t - o.strikeT < 0.35 || Math.sin((t - o.strikeT) * 40) > -0.3;
+        u.strip.material.opacity = 0.6;
+      }
     } else if (o.type === 'ship') {
       const ttr = (pz - o.z) / Math.max(speed, 1);
       if (o.state === 'wait' && ttr <= SHIP.warn) { o.state = 'warn'; on.shipWarn(o); }

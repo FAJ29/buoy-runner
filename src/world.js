@@ -62,7 +62,8 @@ export class World {
     scene.background = new THREE.Color(SKY);
     scene.fog = new THREE.Fog(SKY, 55, 150);
 
-    scene.add(new THREE.HemisphereLight(0xe8f6ff, 0x3a7f99, 2.2));
+    this.hemi = new THREE.HemisphereLight(0xe8f6ff, 0x3a7f99, 2.2);
+    scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff3dd, 2.4);
     this.sun.position.set(-5, 12, 4);
     scene.add(this.sun, this.sun.target);

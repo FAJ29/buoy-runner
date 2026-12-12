@@ -8,6 +8,7 @@ import { Spawner, stageAt } from './spawner.js';
 import { bindInput } from './input.js';
 import { GameAudio } from './audio.js';
 import { Particles } from './fx.js';
+import { Weather } from './weather.js';
 import { bendObject, updateBend } from './bend.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed } from './meta.js';
 
@@ -109,6 +110,7 @@ const particles = new Particles(scene);
 const trail = new Particles(scene, 48);
 const world = new World(scene, quality);
 const spawner = new Spawner(scene, quality, particles);
+const weather = new Weather(scene, camera, world);
 let player = null;
 
 // ---------- game state ----------
@@ -143,7 +145,7 @@ function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying'].includes(g.state));
 }
-function setState(s, screen) { g.state = s; show(screen); }
+function setState(s, screen) { g.state = s; show(screen); if (typeof showUpdate === 'function') showUpdate(); }
 
 function newRun() {
   g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
@@ -164,6 +166,8 @@ function newRun() {
   spawner.reset(diff(), quietZone, g.seed);
   particles.clear();
   trail.clear();
+  weather.set(null, true);
+  g.weather = null;
   hud(true);
 }
 
@@ -521,6 +525,12 @@ const events = {
     audio.near();
     if (!player.act) player.play('look', { side });
   },
+  bolt(o) {
+    audio.thunder();
+    weather.lightning();
+    g.shake = Math.max(g.shake, 0.3);
+    buzz(30);
+  },
   shipWarn(o) {
     audio.horn();
     toast('⚠ Ship incoming! Watch the red lanes', 1.8);
@@ -572,6 +582,7 @@ const HINTS = {
   gap: { text: touch ? 'Swipe up to jump the gap!' : 'Press ↑ to jump the gap!', answers: ['up', 'left', 'right'] },
   barrel: { text: touch ? 'Barrel! Jump it or swipe aside' : 'Barrel! Jump it or change lane', answers: ['up', 'left', 'right'] },
   crane: { text: touch ? 'Swipe down to slide under the net!' : 'Press ↓ to slide under the net!', answers: ['down', 'left', 'right'] },
+  gull: { text: touch ? 'Seagulls! Swipe down to slide under' : 'Seagulls! Press ↓ to slide under', answers: ['down', 'left', 'right'] },
 };
 let hintsSeen = new Set();   // per tutorial run
 function updateHint() {
@@ -780,6 +791,18 @@ function update(rawDt) {
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) audio.land();
     spawner.update({ player, dt, t: g.t, speed: g.speed, powers: g.powers }, events);
     if (g.state === 'playing') {
+      const w = spawner.weatherAt(g.distance);
+      if (w !== g.weather) {
+        g.weather = w;
+        weather.set(w);
+        if (w === 'rain') toast('🌧 Rain! Lightning strikes glowing lanes', 2.4);
+        else if (w === 'snow') toast('❄ Snow! Giant snowballs are rolling', 2.4);
+        else toast('☀ The sky clears', 1.4);
+      }
+      if (!g.gullT || g.real > g.gullT) {
+        const gull = spawner.obstacles.find((o) => o.on && o.type === 'gull' && player.z - o.z < 30 && player.z - o.z > 0);
+        if (gull) { audio.gulls(); g.gullT = g.real + 3; }
+      }
       updateHint();
       emitTrail(dt);
       if (g.combo >= 5 && g.real - g.lastCoin > 0.6) { g.combo = 0; $('combo').classList.add('hidden'); }
@@ -822,6 +845,7 @@ function update(rawDt) {
   }
   particles.update(dt);
   trail.update(dt);
+  weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   world.update(dt, player.z, g.t);
   updateBend(g.distance, player.z, settings.reduceMotion ? 0.35 : 1);
   updateCamera(rawDt);
@@ -873,6 +897,44 @@ new GLTFLoader().load(
 requestAnimationFrame(frame);
 
 // Offline support. Add ?nosw to the address to run without the service worker.
+// ---------- updates ----------
+// The home-screen app checks for a new version when it opens and whenever it comes back to the
+// front. A new version downloads in the background and waits; the player gets an "Update ready"
+// button on the menu or game-over screen (never during a run), or it applies on the next launch.
+// Saves live in localStorage, which updates never touch.
+let waitingSW = null, reloading = false;
+function offerUpdate(sw) {
+  waitingSW = sw;
+  showUpdate();
+}
+function showUpdate() {
+  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading'].includes(g.state);
+  $('updateBar').classList.toggle('hidden', !(waitingSW && calm));
+}
+$('updateBtn').onclick = () => {
+  if (!waitingSW) return;
+  $('updateBtn').textContent = 'Updating…';
+  waitingSW.postMessage('skipWaiting');
+  setTimeout(() => { if (!reloading) location.reload(); }, 3000);   // in case the switch event never comes
+};
 if ('serviceWorker' in navigator && !params.has('nosw')) {
-  navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Service worker not registered', err));
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;          // first install: nothing to reload
+    reloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    const watch = (sw) => {
+      if (!sw) return;
+      sw.addEventListener('statechange', () => { if (sw.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(sw); });
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+    watch(reg.installing);
+    reg.addEventListener('updatefound', () => watch(reg.installing));
+    const check = () => reg.update().catch(() => { /* offline: try again later */ });
+    check();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    setInterval(check, 30 * 60 * 1000);
+  }).catch((err) => console.warn('Service worker not registered', err));
 }

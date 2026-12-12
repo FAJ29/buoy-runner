@@ -15,16 +15,24 @@ const ACTS = {
   spin: 0.45,      // power-up: full turn, glancing at the camera halfway
   look: 1.0,       // near miss: look back over a shoulder, hold, turn back
   wave: 1.2,       // menu idle
+  flip: 0.55,      // jump: full turn in the air, so the visor faces the camera halfway
+  glance: 0.9,     // running: look back at the camera and wave
 };
+const ROLL_C = 0.72;  // body centre height the roll turns around
 
 export class Player {
   constructor(scene, gltfScene, quality) {
     this.root = new THREE.Group();
     this.squash = new THREE.Group();
     this.root.add(this.squash);
+    // The roller turns the body around its middle (for the roll); at rest it changes nothing.
+    this.roller = new THREE.Group();
+    this.roller.position.y = ROLL_C;
+    this.squash.add(this.roller);
     this.model = gltfScene;
     this.model.rotation.y = Math.PI;
-    this.squash.add(this.model);
+    this.model.position.y = -ROLL_C;
+    this.roller.add(this.model);
     scene.add(this.root);
     this.model.traverse((o) => {
       if (o.isMesh) o.castShadow = quality.shadows && !o.material.transparent;
@@ -140,6 +148,11 @@ export class Player {
     this.squash.scale.set(1, 1, 1);
     this.squash.position.set(0, 0, 0);
     this.squash.rotation.set(0, 0, 0);
+    this.roller.rotation.set(0, 0, 0);
+    this.slideStyle = 'slide';
+    this.rollA = 0;
+    this.jumps = 0;
+    this.glanceIn = 9 + Math.random() * 6;
     if (this.visorBar) this.visorBar.o.visible = true;
     this._updateBox();
   }
@@ -165,6 +178,8 @@ export class Player {
       this.grounded = false;
       this.sliding = 0;
       this.stretch = 0.16;
+      // Every third jump or so, a full turn in the air shows the face to the camera.
+      if (!this.act && ++this.jumps % 3 === 0) this.play('flip');
       return true;
     }
     this.jumpBuffer = 0.15;
@@ -173,6 +188,8 @@ export class Player {
 
   slide() {
     if (!this.grounded) this.vy = Math.min(this.vy, -PHYS.jumpV * 1.2); // fast drop
+    if (!(this.sliding > 0)) this.slideStyle = Math.random() < 0.5 ? 'slide' : 'roll';   // looks only; hitbox is the same
+    if (this.act === 'flip' || this.act === 'glance') this.act = null;
     this.sliding = PHYS.slideTime;
   }
 
@@ -238,8 +255,12 @@ export class Player {
       const pump = 0.35 + 0.45 * clamp((speed - 10) / 25, 0, 1);  // arms pump harder when fast
       if (!this.grounded) {
         p.legL = p.legR = -0.6; p.liftL = p.liftR = 0.7; p.lean = -0.1;
+      } else if (this.sliding > 0 && this.slideStyle === 'slide') {
+        // Feet-first slide: lying back along the deck, legs out front, arms up for balance.
+        p.lean = -1.2; p.legL = p.legR = -1.1; p.liftL = p.liftR = 1.2; p.sy = 0.95;
       } else if (this.sliding > 0) {
-        p.sx = 1.15; p.sy = 0.55; p.swingL = p.swingR = -0.9; p.lean = 0.15;
+        // Tucked forward roll.
+        p.sx = p.sy = 0.5; p.legL = p.legR = -1.3; p.liftL = p.liftR = -0.3; p.swingL = p.swingR = -0.8;
       } else if (mode === 'run') {
         p.legL = s * 0.75; p.legR = -s * 0.75;
         p.swingL = p.swingR = s * pump;
@@ -248,6 +269,10 @@ export class Player {
       }
       if (this.stretch > 0) { p.sy = 1.18; p.sx = 0.9; }
       if (this.land > 0) { p.sy = Math.min(p.sy, 0.84); p.sx = Math.max(p.sx, 1.1); }
+      if (mode === 'run' && this.grounded && !(this.sliding > 0) && !this.act) {
+        this.glanceIn -= dt;
+        if (this.glanceIn <= 0) { this.play('glance'); this.glanceIn = 10 + Math.random() * 8; }
+      }
       const laneOff = LANES[this.lane] - this.x;
       p.tilt = laneOff * -0.2;                            // lean into lane changes
       p.yaw = laneOff * -0.18;
@@ -289,6 +314,14 @@ export class Player {
         // Turn most of the way round (the visor faces the chase camera), hold ~0.35 s, turn back.
         const k = u < 0.3 ? smooth(u / 0.3) : u < 0.65 ? 1 : smooth((1 - u) / 0.35);
         p.yaw += (this.actOpts.side || 1) * 2.8 * k;
+      } else if (this.act === 'flip') {
+        p.yaw += smooth(u) * TAU;
+        p.liftL = p.liftR = 1.1;
+      } else if (this.act === 'glance') {
+        // Turn to the camera, a quick wave, turn back.
+        const k = u < 0.25 ? smooth(u / 0.25) : u < 0.75 ? 1 : smooth((1 - u) / 0.25);
+        p.yaw += Math.PI * 0.85 * k;
+        if (u > 0.25 && u < 0.75) p.liftR = 1.35 + Math.sin(this.actT * 22) * 0.35;
       } else if (this.act === 'wave') {
         p.liftR = 1.35 + Math.sin(this.actT * 18) * 0.35;
         p.yaw *= 1 - Math.sin(Math.PI * u);              // turn to face the camera while waving
@@ -302,11 +335,20 @@ export class Player {
     sq.scale.y = damp(sq.scale.y, p.sy, k, dt);
     sq.position.y = damp(sq.position.y, p.bob, k, dt);
     if (mode !== 'dead') {
+      const fast = this.sliding > 0 || Math.abs(sq.rotation.x) > 0.5 ? 22 : 10;   // drop into and out of the slide quickly
       sq.rotation.z = damp(sq.rotation.z, p.tilt, 10, dt);
-      sq.rotation.x = damp(sq.rotation.x, -p.lean, 10, dt);
+      sq.rotation.x = damp(sq.rotation.x, -p.lean, fast, dt);
     }
+    // Roll: spin forward around the body's middle; afterwards settle on the nearest upright turn.
+    if (mode === 'run' && this.sliding > 0 && this.grounded && this.slideStyle === 'roll') {
+      this.rollA -= dt * (9 + speed * 0.25);
+    } else {
+      const rest = Math.round(this.rollA / TAU) * TAU;
+      this.rollA = damp(this.rollA, rest, 16, dt);
+    }
+    this.roller.rotation.x = this.rollA;
     // Spins must not be smoothed away, so yaw follows the target directly during actions.
-    this.yaw = this.act === 'spin' || this.act === 'intro' ? yawTarget : damp(this.yaw, yawTarget, 10, dt);
+    this.yaw = this.act === 'spin' || this.act === 'intro' || this.act === 'flip' ? yawTarget : damp(this.yaw, yawTarget, 10, dt);
     this.model.rotation.y = Math.PI + this.yaw;
 
     const set = (q, axis, v) => { if (q) q.o.rotation[axis] = damp(q.o.rotation[axis], q.rest[axis] + v, k, dt); };

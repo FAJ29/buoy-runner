@@ -166,6 +166,15 @@ export class GameAudio {
     this._noise(0.7, { freq: 3000, to: 500, vol: 0.25, q: 0.5, at: 0.05 });
   }
 
+  thunder() {
+    this._noise(0.25, { freq: 3500, to: 900, vol: 0.4, q: 0.5 });
+    this._noise(1.6, { freq: 400, to: 60, vol: 0.6, type: 'lowpass', at: 0.08 });
+  }
+
+  gulls() {
+    [0, 0.18, 0.5].forEach((at, i) => this._tone(1400 - i * 150, 0.16, { type: 'sawtooth', to: 900, vol: 0.05, at }));
+  }
+
   click() { this._tone(NOTE(81), 0.05, { vol: 0.05, type: 'triangle' }); }
 
   // ---------- music ----------

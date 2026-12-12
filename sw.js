@@ -1,6 +1,6 @@
 // Buoy Runner service worker: precaches the game so it runs offline.
 // Bump VERSION whenever any precached file changes, or players keep the old copy.
-const VERSION = 'buoy-runner-v10';
+const VERSION = 'buoy-runner-v11';
 
 const PRECACHE = [
   './',
@@ -18,6 +18,7 @@ const PRECACHE = [
   './src/spawner.js',
   './src/world.js',
   './src/meta.js',
+  './src/weather.js',
   './vendor/three.module.js',
   './vendor/three.core.js',
   './vendor/addons/loaders/GLTFLoader.js',
@@ -38,9 +39,14 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
       // Normal HTTP caching, so files the page has just loaded are not downloaded twice.
-      .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting()),
+      .then((cache) => cache.addAll(PRECACHE)),
+      // No skipWaiting here: the new version waits until the player taps "Update now"
+      // or the app is closed, so a run in progress is never swapped out from under them.
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'skipWaiting') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
