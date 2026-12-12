@@ -145,6 +145,11 @@ export class GameAudio {
   }
 
   flow(level) { this._tone(NOTE(72 + level * 3), 0.1, { vol: 0.09, type: 'triangle' }); this._tone(NOTE(79 + level * 3), 0.16, { vol: 0.08, at: 0.07, type: 'triangle' }); }
+  splash(big) {
+    this._noise(big ? 1.1 : 0.25, { freq: big ? 1800 : 2600, to: 300, vol: big ? 0.32 : 0.07, q: 0.6 });
+    if (big) this._tone(70, 0.9, { to: 38, vol: 0.2, type: 'sine' });
+  }
+  whale() { this._tone(180, 1.4, { to: 420, vol: 0.1, type: 'sine' }); this._tone(420, 1.0, { to: 240, vol: 0.08, type: 'sine', at: 0.9 }); }
   near() { this._tone(NOTE(79), 0.08, { vol: 0.08 }); this._tone(NOTE(86), 0.12, { vol: 0.08, at: 0.06 }); }
 
   milestone() {

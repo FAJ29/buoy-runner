@@ -14,6 +14,7 @@ import { bendObject, updateBend } from './bend.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
 import { Atmosphere, clockTod } from './atmosphere.js';
+import { Scenery, ZONE_TEXT } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed, stats, trophies, TROPHIES } from './meta.js';
 
 const $ = (id) => document.getElementById(id);
@@ -164,6 +165,11 @@ const weather = new Weather(scene, camera, world);
 atmosphere.update(TOD_FIXED ?? clockTod(), weather, 0);
 resize();
 const spawner = new Spawner(scene, quality, particles);
+const spray = new Particles(scene, 200);
+const scenery = new Scenery(scene, spray, (big) => {
+  audio.splash(big);
+  if (big) { g.shake = Math.max(g.shake, 0.3); buzz(30); }
+});
 let player = null;
 
 // ---------- game state ----------
@@ -229,6 +235,9 @@ function newRun() {
   particles.clear();
   trail.clear();
   sparks.clear();
+  spray.clear();
+  scenery.reset();
+  g.zone = 'sea';
   weather.set(null, true);
   g.weather = null;
   g.todStart = TOD_FIXED ?? clockTod();
@@ -991,11 +1000,16 @@ function update(rawDt) {
         toast(`${g.nextMilestone} m!`, 1.4);
         audio.milestone();
         if (!settings.reduceMotion) g.swoopPending = g.real + 2.5;
+        else { scenery.breach('side', player.z, g.speed); audio.whale(); }
         g.nextMilestone += MILESTONE_EVERY;
       }
       if (g.swoopPending && !g.swoop) {
-        if (g.real > g.swoopPending) g.swoopPending = 0;                     // no safe moment came: skip it
-        else if (spawner.clearAhead(player.z, g.speed, 2)) { g.swoop = { t: 0, dur: 1.5 }; g.swoopPending = 0; g.swoops++; }
+        if (g.real > g.swoopPending) { g.swoopPending = 0; scenery.breach('side', player.z, g.speed); audio.whale(); }   // no safe moment for the swoop: the whale still shows up
+        else if (spawner.clearAhead(player.z, g.speed, 2)) {
+          g.swoop = { t: 0, dur: 1.9 }; g.swoopPending = 0; g.swoops++;
+          scenery.breach('cross', player.z + 7, g.speed);      // the whale leaps over the walkway right behind the bot
+          audio.whale();
+        }
       }
       if (!g.bestAnnounced && g.best > 0 && g.score > g.best) {
         g.bestAnnounced = true;
@@ -1021,6 +1035,9 @@ function update(rawDt) {
   particles.update(dt);
   trail.update(dt);
   sparks.update(dt);
+  spray.update(dt);
+  scenery.update({ dt, rawDt, playerZ: player.z, distance: g.distance, speed: g.state === 'playing' ? g.speed : 0, t: g.t, night: atmosphere.night, playing: g.state === 'playing' });
+  if (scenery.zone !== g.zone) { g.zone = scenery.zone; if (g.state === 'playing' && ZONE_TEXT[g.zone]) toast(ZONE_TEXT[g.zone], 2.2); }
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
   atmosphere.update(g.todStart + g.distance / DAY_LENGTH, weather, g.real);
@@ -1064,7 +1081,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
