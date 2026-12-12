@@ -5,13 +5,16 @@ import * as THREE from 'three';
 import { box, cyl, merged, vcMaterial } from './geo.js';
 import { WATER_Y } from './water.js';
 
-// Which stretch of sea a distance is in: 'sea' | 'solar' | 'wind'.
+// Which stretch of the route a distance is in. After the open sea at the start the biomes repeat.
+const BIOMES = [['solar', 650], ['harbour', 600], ['oil', 650], ['wind', 600], ['ice', 650], ['sea', 250]];
+const CYCLE = BIOMES.reduce((s, b) => s + b[1], 0);
 export function zoneAt(d) {
   if (d < 250) return 'sea';
-  const u = (d - 250) % 1800;
-  return u < 650 ? 'solar' : u < 850 ? 'sea' : u < 1500 ? 'wind' : 'sea';
+  let u = (d - 250) % CYCLE;
+  for (const [name, len] of BIOMES) { if (u < len) return name; u -= len; }
+  return 'sea';
 }
-export const ZONE_TEXT = { solar: '☀ Floating solar farm', wind: '🌬 Offshore wind park' };
+export const ZONE_TEXT = { solar: '☀ Floating solar farm', wind: '🌬 Offshore wind park', harbour: '⚓ Container harbour', oil: '🛢 Oil field', ice: '🧊 Ice field' };
 
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -54,6 +57,48 @@ function rotorGeometry() {
   return merged(p.map((g) => { g.deleteAttribute('uv'); return g; }));
 }
 
+// Barge with a stack of containers: white boxes, tinted per barge.
+function bargeGeometry() {
+  const p = [box(4.6, 1.0, 11, '#8a8f96', 0, 0.1, 0)];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < (i === 1 ? 3 : 2); j++) p.push(box(2.0, 1.5, 3.2, j % 2 ? '#ffffff' : '#e6e6e6', (j % 2 ? 1.05 : -1.05) * (j < 2 ? 1 : 0), 1.35 + (j < 2 ? 0 : 1.5), (i - 1) * 3.4));
+  return merged(p);
+}
+// Gantry crane on a quay block.
+function gantryGeometry() {
+  const R = '#d8452f', D = '#2a2e36';
+  return merged([
+    box(9, 2.2, 9, '#9aa3ad', 0, 0.4, 0),
+    box(0.7, 16, 0.7, R, -3, 9.5, -3), box(0.7, 16, 0.7, R, 3, 9.5, -3), box(0.7, 16, 0.7, R, -3, 9.5, 3), box(0.7, 16, 0.7, R, 3, 9.5, 3),
+    box(7, 0.8, 7, R, 0, 17.6, 0), box(22, 1.0, 1.2, R, 5, 18.4, 0), box(1.6, 1.4, 1.6, D, 9, 17.3, 0), box(0.14, 7, 0.14, D, 9, 13.5, 0),
+    box(2.2, 1.5, 3.2, '#2f7fd6', 9, 9.4, 0),
+  ]);
+}
+// Oil platform: legs, deck, quarters, derrick and a flare boom.
+function rigGeometry() {
+  const Y = '#ffc928', G = '#7d858e', D = '#3d454e';
+  const p = [box(16, 1.4, 12, G, 0, 9, 0), box(6, 4, 5, '#eef1f4', -4, 11.7, -2), box(5.2, 0.4, 4.4, '#d83a2e', -4, 13.9, -2), box(9, 0.5, 0.6, D, 10.5, 11.5, 4, 0, 0, 0.5)];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(box(1.5, 11, 1.5, Y, sx * 6.5, 3.5, sz * 4.5));
+  for (let i = 0; i < 4; i++) p.push(box(3.2 - i * 0.6, 3.2, 3.2 - i * 0.6, i % 2 ? '#d83a2e' : '#eef1f4', 3.5, 11.3 + i * 3.2, 1));
+  return merged(p);
+}
+function icebergGeometry() {
+  const W = '#f4fbff', B = '#bfe4f5';
+  return merged([
+    box(6, 2.4, 5, B, 0, 0.3, 0, 0, 0.3), box(4.2, 3.2, 3.6, W, 0.4, 2.2, 0.2, 0, 0.7, 0.08), box(2.2, 2.8, 2.0, W, -0.3, 4.6, 0, 0.1, 0.2, -0.12),
+    box(2.6, 1.4, 2.4, B, -2.6, 0.5, 1.4, 0, 0.9),
+  ]);
+}
+// A flat floe with a penguin on it.
+function floeGeometry() {
+  const K = '#20242b', W = '#ffffff', O = '#ff9a2e';
+  return merged([
+    box(3.6, 0.5, 3.0, '#f4fbff', 0, 0.05, 0, 0, 0.4), box(2.2, 0.4, 2.4, '#d9f0fa', 1.6, 0, 1.2, 0, 1.1),
+    box(0.5, 0.8, 0.42, K, 0, 0.75, 0), box(0.36, 0.56, 0.06, W, 0, 0.7, 0.22), box(0.4, 0.36, 0.38, K, 0, 1.3, 0),
+    box(0.16, 0.08, 0.2, O, 0, 1.26, 0.26), box(0.1, 0.5, 0.3, K, -0.3, 0.8, 0, 0, 0, 0.25), box(0.1, 0.5, 0.3, K, 0.3, 0.8, 0, 0, 0, -0.25),
+    box(0.18, 0.06, 0.3, O, -0.13, 0.33, 0.08), box(0.18, 0.06, 0.3, O, 0.13, 0.33, 0.08),
+  ]);
+}
+
 // Blocky whale, nose toward +X, about 13 m long.
 function whaleGeometry() {
   const D = '#44719f', L = '#eef4f8';
@@ -74,6 +119,7 @@ function dolphinGeometry() {
 }
 
 const SOLAR_N = 14, SOLAR_GAP = 15, WIND_N = 6, WIND_GAP = 42;
+const TINTS = ['#d8452f', '#2f7fd6', '#2fa35a', '#ff8a1f', '#f4f4ee', '#8a5ad6'].map((c) => new THREE.Color(c));
 
 export class Scenery {
   // spray: a Particles pool for splashes. onSplash(big): sound and shake hook.
@@ -93,6 +139,29 @@ export class Scenery {
     this.rotors = inst(rotorGeometry(), vcMaterial, WIND_N);
     this.lightMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
     this.lights = inst(new THREE.SphereGeometry(0.4, 8, 6), this.lightMat, WIND_N);
+
+    // Biome props. Each kind sits in numbered slots along the route and shows only inside its zone.
+    this.flameMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f });
+    this.props = [
+      { zone: 'harbour', gap: 14, mesh: inst(bargeGeometry(), vcMaterial, 12), tint: true,
+        at: (k, t, o) => { o.x = (k % 2 ? -1 : 1) * (11 + hash(k) * 7); o.y = WATER_Y + Math.sin(t * 1.2 + k) * 0.06; o.ry = (hash(k + 2) - 0.5) * 0.3; o.s = 1; } },
+      { zone: 'harbour', gap: 75, mesh: inst(gantryGeometry(), vcMaterial, 4),
+        at: (k, t, o) => { const side = k % 2 ? -1 : 1; o.x = side * 22; o.y = WATER_Y; o.ry = side > 0 ? Math.PI : 0; o.s = 1; } },
+      { zone: 'oil', gap: 120, mesh: inst(rigGeometry(), vcMaterial, 3),
+        at: (k, t, o) => { const side = k % 2 ? -1 : 1; o.x = side * (30 + hash(k) * 14); o.y = WATER_Y - 1; o.ry = side > 0 ? Math.PI : 0; o.s = 1.25; } },
+      { zone: 'oil', gap: 120, mesh: inst(new THREE.ConeGeometry(1.1, 4.2, 6), this.flameMat, 3),
+        at: (k, t, o) => { const side = k % 2 ? -1 : 1; o.x = side * (30 + hash(k) * 14) - side * 18; o.y = WATER_Y + 18.2 + Math.sin(t * 17 + k) * 0.2; o.z = -side * 5; o.ry = t * 3; o.s = 1 + Math.sin(t * 23 + k) * 0.12; } },
+      { zone: 'ice', gap: 17, mesh: inst(icebergGeometry(), vcMaterial, 12),
+        at: (k, t, o) => { o.x = (k % 2 ? -1 : 1) * (13 + hash(k) * 34); o.y = WATER_Y - 0.6 + Math.sin(t * 0.7 + k) * 0.1; o.ry = hash(k + 4) * 6; o.s = 0.8 + hash(k + 8) * 1.6; } },
+      { zone: 'ice', gap: 23, mesh: inst(floeGeometry(), vcMaterial, 9),
+        at: (k, t, o) => { const side = k % 2 ? -1 : 1; o.x = side * (6.3 + hash(k + 1) * 2.4); o.y = WATER_Y + 0.05 + Math.sin(t * 1.3 + k) * 0.05; o.ry = -side * (1.2 + Math.sin(t * 0.8 + k) * 0.25); o.s = 1; } },
+    ];
+    for (const p of this.props) {
+      p.n = p.mesh.count;
+      p.mesh.castShadow = false;
+      if (p.tint) for (let i = 0; i < p.n; i++) p.mesh.setColorAt(i, TINTS[0]);
+    }
+    this._o = { x: 0, y: 0, z: 0, ry: 0, s: 1 };
 
     this.whale = new THREE.Group();
     this.whalePitch = new THREE.Group();
@@ -121,7 +190,7 @@ export class Scenery {
     this.podIn = 8;
 
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler();
-    this._v = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
+    this._v = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1); this._s2 = new THREE.Vector3();
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this.zone = 'sea';
   }
@@ -185,6 +254,24 @@ export class Scenery {
     for (const m of [this.towers, this.rotors, this.lights]) m.instanceMatrix.needsUpdate = true;
     const blink = Math.sin(t * 3.2) > 0.2 ? 1 : 0.12;
     this.lightMat.color.setRGB(1, 0.16, 0.1).multiplyScalar((0.6 + c.night * 5) * blink);
+
+    for (const p of this.props) {
+      const first = Math.floor((distance - 40) / p.gap), o = this._o;
+      for (let i = 0; i < p.n; i++) {
+        // Each slot keeps the same instance number as it comes closer, so tints stay put.
+        const k = first + ((i - first) % p.n + p.n) % p.n, d = k * p.gap;
+        if (k < 1 || zoneAt(d) !== p.zone || zoneAt(d + 14) !== p.zone || zoneAt(d - 14) !== p.zone) { p.mesh.setMatrixAt(i, this._zero); continue; }
+        o.z = 0;
+        p.at(k, t, o);
+        this._v.set(o.x, o.y, -d + o.z);
+        this._e.set(0, o.ry, 0);
+        p.mesh.setMatrixAt(i, this._m.compose(this._v, this._q.setFromEuler(this._e), this._s2.setScalar(o.s)));
+        if (p.tint) p.mesh.setColorAt(i, TINTS[Math.floor(hash(k + 5) * TINTS.length)]);
+      }
+      p.mesh.instanceMatrix.needsUpdate = true;
+      if (p.tint && p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
+    }
+    this.flameMat.color.setRGB(1, 0.5, 0.1).multiplyScalar(2.6 + c.night * 2.5 + Math.sin(t * 31) * 0.5);
 
     // Whale
     const w = this.w;

@@ -7,18 +7,29 @@ import { box, longBox, cyl, cone, merged, vcMaterial } from './geo.js';
 const TILE = 24;
 const TILES = 8;
 import { WATER_Y } from './water.js';
+import { zoneAt } from './scenery.js';
 
-function tileGeometry() {
+// Deck looks, one per biome. Same shape and size, so lanes and collisions never change.
+const DECKS = {
+  wood: { deck: '#c99258', seam: '#8e5e33', seamGap: 1.5, lane: '#f4f4ee', rail: '#ff6a00', post: '#f4f4ee', drumA: '#ff6a00', drumB: '#f4f4ee' },
+  quay: { deck: '#a3abb4', seam: '#6f7780', seamGap: 3, lane: '#ffd23a', rail: '#ffc928', post: '#2a2e36', drumA: '#7d858e', drumB: '#7d858e' },
+  steel: { deck: '#66717c', seam: '#47515b', seamGap: 0.75, lane: '#f4f4ee', rail: '#d83a2e', post: '#ffc928', drumA: '#3d454e', drumB: '#ffc928' },
+  ice: { deck: '#e2f2fa', seam: '#a5d6ee', seamGap: 2.25, lane: '#5aa9d6', rail: '#3b7fb8', post: '#ffffff', drumA: '#ffffff', drumB: '#cfe9f6' },
+};
+export const DECK_FOR = { harbour: 'quay', oil: 'steel', ice: 'ice' };
+
+function tileGeometry(style = 'wood') {
+  const c = DECKS[style];
   const p = [];
-  p.push(longBox(7.4, 0.35, TILE, '#c99258', 0, -0.175, -TILE / 2, 8));
-  for (let z = 0; z < TILE; z += 1.5) p.push(box(7.4, 0.012, 0.06, '#8e5e33', 0, 0.006, -z));
-  for (const x of [-1.1, 1.1]) p.push(longBox(0.08, 0.014, TILE, '#f4f4ee', x, 0.008, -TILE / 2, 8));
+  p.push(longBox(7.4, 0.35, TILE, c.deck, 0, -0.175, -TILE / 2, 8));
+  for (let z = 0; z < TILE; z += c.seamGap) p.push(box(7.4, 0.012, 0.06, c.seam, 0, 0.006, -z));
+  for (const x of [-1.1, 1.1]) p.push(longBox(0.08, 0.014, TILE, c.lane, x, 0.008, -TILE / 2, 8));
   for (const s of [-1, 1]) {
-    p.push(longBox(0.1, 0.1, TILE, '#ff6a00', s * 3.6, 0.85, -TILE / 2, 8));
-    for (let z = 0; z < TILE; z += 6) p.push(box(0.16, 0.9, 0.16, '#f4f4ee', s * 3.6, 0.45, -z - 1));
+    p.push(longBox(0.1, 0.1, TILE, c.rail, s * 3.6, 0.85, -TILE / 2, 8));
+    for (let z = 0; z < TILE; z += 6) p.push(box(0.16, 0.9, 0.16, c.post, s * 3.6, 0.45, -z - 1));
     // Pontoon drums under the deck, half in the water.
     for (let z = 0; z < TILE; z += 6) {
-      p.push(cyl(0.5, 5, z % 12 ? '#f4f4ee' : '#ff6a00', s * 2.8, -0.6, -z - 3, 10, Math.PI / 2));
+      p.push(cyl(0.5, 5, z % 12 ? c.drumB : c.drumA, s * 2.8, -0.6, -z - 3, 10, Math.PI / 2));
     }
   }
   return merged(p);
@@ -58,7 +69,9 @@ export class World {
     this.lampBase = new THREE.Color(0xffd98a);
     const lg = lampGeometry();
 
-    const tg = tileGeometry();
+    this.tileGeos = {};
+    for (const k of Object.keys(DECKS)) this.tileGeos[k] = tileGeometry(k);
+    const tg = this.tileGeos.wood;
     this.tiles = [];
     for (let i = 0; i < TILES; i++) {
       const m = new THREE.Mesh(tg, vcMaterial);
@@ -105,8 +118,14 @@ export class World {
   }
 
   reset(z) {
-    this.tiles.forEach((t, i) => { t.position.z = z + TILE - i * TILE; });
+    this.tiles.forEach((t, i) => { t.position.z = z + TILE - i * TILE; this._style(t); });
     this.buoyData.forEach((b, i) => this._placeBuoy(b, z + 20 - i * 10));
+  }
+
+  // A tile takes the deck look of the biome at its far end.
+  _style(tile) {
+    const g = this.tileGeos[DECK_FOR[zoneAt(TILE - tile.position.z)] || 'wood'];
+    if (tile.geometry !== g) tile.geometry = g;
   }
 
   _placeBuoy(b, z) {
@@ -117,7 +136,7 @@ export class World {
 
   update(dt, playerZ, t) {
     for (const tile of this.tiles) {
-      if (tile.position.z - TILE > playerZ + 12) tile.position.z -= TILE * TILES;
+      if (tile.position.z - TILE > playerZ + 12) { tile.position.z -= TILE * TILES; this._style(tile); }
     }
     for (let i = 0; i < this.buoyCount; i++) {
       const b = this.buoyData[i];
