@@ -70,7 +70,8 @@ function applyRatio() {
   const r = targetRatio();
   if (renderer.getPixelRatio() !== r) {
     renderer.setPixelRatio(r);
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const [w, h] = viewSize();
+    renderer.setSize(w, h, false);
   }
 }
 applyRatio();
@@ -95,8 +96,22 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 220);
+// iOS Home Screen apps with a see-through status bar report a window height that is short by
+// the status bar, which left a blank band at the bottom. There, size the canvas from the screen.
+function viewSize() {
+  let w = window.innerWidth, h = window.innerHeight;
+  if (navigator.standalone === true && window.screen) {
+    const landscape = w > h;
+    const sw = landscape ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    const sh = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    if (sh > h && sh - h < 80) { w = sw; h = sh; }
+  }
+  canvas.style.height = h + 'px';
+  canvas.style.width = w + 'px';
+  return [w, h];
+}
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const [w, h] = viewSize();
   if (renderer.getPixelRatio() !== targetRatio()) renderer.setPixelRatio(targetRatio());
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
@@ -104,6 +119,7 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 300));
 resize();
 
 const audio = new GameAudio(settings);
