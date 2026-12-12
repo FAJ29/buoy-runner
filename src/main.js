@@ -17,6 +17,8 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
+import * as board from './board.js';
+import { today } from './meta.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -218,7 +220,7 @@ function quietZone(d) {
   return d > m - 8 && d < m + 2.6 * speedAt(diff(), m) + 6;
 }
 
-const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies'];
+const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying'].includes(g.state));
@@ -272,6 +274,8 @@ function startRun(mode = g.mode) {
   pwa.goFullscreen();
   if (!g.persistAsked) { g.persistAsked = true; pwa.protectStorage(); }
   missions.startRun();
+  // World leaderboard: every counted run starts by asking the server for a ticket.
+  g.ticket = g.mode === 'tutorial' ? null : board.startTicket(g.mode === 'daily' ? 'daily:' + today() : (g.mode === 'challenge' && challenge ? challenge.diff : g.diffKey));
   audio.unlock();
   audio.setPaused(false);
   newRun();
@@ -345,6 +349,7 @@ function gameOver() {
   $('overNotes').innerHTML = '';
   for (const l of lines) { const p = document.createElement('p'); p.textContent = l; $('overNotes').appendChild(p); }
   $('shareBtn').textContent = 'Challenge a friend';
+  postWorld();
   updateBadge();
   g.overT = 0;
   spawner.clearNear(player.z, 14);
@@ -475,6 +480,7 @@ function refreshMenu() {
   $('challengeBox').classList.toggle('hidden', !challenge);
   if (challenge) $('challengeText').textContent = `Beat ${challenge.score} on ${DIFFICULTY[challenge.diff].label}, on your friend's exact course.`;
   $('playBtn').textContent = challenge ? 'Play challenge' : 'Play';
+  $('boardBtn').classList.toggle('hidden', !board.enabled());
 }
 
 let settingsFrom = 'menu';
@@ -548,7 +554,7 @@ function onInput(action, src) {
     if (action === 'confirm' || action === 'pause') toMenu();
   } else if (g.state === 'settings') {
     if (action === 'pause') closeSettings();
-  } else if (g.state === 'shop' || g.state === 'install' || g.state === 'trophies') {
+  } else if (g.state === 'shop' || g.state === 'install' || g.state === 'trophies' || g.state === 'board') {
     if (action === 'pause' || action === 'confirm') toMenu();
   }
 }
@@ -907,6 +913,95 @@ function renderUpgrades(root) {
 }
 function shopMsg(t) { $('shopMsg').textContent = t; }
 
+// ---------- world leaderboard ----------
+// At game over the run is posted with its ticket. The first time, the player picks a nickname.
+let pendingPost = null;
+function postWorld() {
+  const box = $('worldBox');
+  pendingPost = null;
+  box.classList.add('hidden');
+  if (!board.enabled() || !g.ticket || g.mode === 'tutorial' || g.score < 1) return;
+  const run = { score: g.score, distance: g.distance, coins: g.coins, secs: g.runSecs };
+  const ticket = g.ticket, label = g.mode === 'daily' ? "today's Daily Run" : diff().label;
+  g.ticket = null;
+  box.classList.remove('hidden');
+  const send = async () => {
+    $('nameRow').classList.add('hidden');
+    $('worldMsg').textContent = 'Posting to the leaderboard…';
+    try {
+      const id = await ticket;
+      if (!id) throw new Error('offline');
+      const r = await board.submit(id, run);
+      $('worldMsg').textContent = `🌍 World rank #${r.rank} on ${label}` + (r.best > Math.floor(run.score) ? ` (your best: ${r.best})` : '');
+    } catch (e) {
+      if (/bad name/.test(e.message)) { $('worldMsg').textContent = 'That nickname is not allowed. Pick another.'; $('nameRow').classList.remove('hidden'); pendingPost = send; return; }
+      $('worldMsg').textContent = 'Leaderboard not reachable. This run was not posted.';
+    }
+  };
+  if (board.getName()) send();
+  else {
+    pendingPost = send;
+    $('worldMsg').textContent = 'Post this score to the world leaderboard?';
+    $('nameRow').classList.remove('hidden');
+  }
+}
+function saveName(input, msgEl) {
+  const n = input.value.trim(), bad = board.nameProblem(n);
+  if (bad) { msgEl.textContent = bad; return false; }
+  board.setName(n);
+  return true;
+}
+$('nameBtn').onclick = () => { audio.click(); if (saveName($('nameInput'), $('worldMsg')) && pendingPost) { const p = pendingPost; pendingPost = null; p(); } };
+for (const id of ['nameInput', 'nameInput2']) $(id).addEventListener('keydown', (e) => e.stopPropagation());   // typing a name must not steer the game
+
+const boardView = { kind: 'all', diff: 'medium' };
+for (const [k, d] of Object.entries(DIFFICULTY)) {
+  const b = document.createElement('button');
+  b.className = 'diff';
+  b.dataset.diff = k;
+  b.textContent = d.label;
+  b.onclick = () => { audio.click(); boardView.diff = k; loadBoard(); };
+  $('boardDiffs').appendChild(b);
+}
+for (const b of $('boardTabs').children) b.onclick = () => { audio.click(); boardView.kind = b.dataset.kind; loadBoard(); };
+let boardReq = 0;
+async function loadBoard() {
+  for (const b of $('boardTabs').children) b.classList.toggle('selected', b.dataset.kind === boardView.kind);
+  for (const b of $('boardDiffs').children) b.classList.toggle('selected', b.dataset.diff === boardView.diff);
+  $('boardDiffs').classList.toggle('hidden', boardView.kind === 'daily');
+  const list = $('boardList'), req = ++boardReq;
+  list.innerHTML = '';
+  $('boardMe').textContent = '';
+  $('boardMsg').textContent = 'Loading…';
+  try {
+    const r = await board.top(boardView.kind, boardView.kind === 'daily' ? today() : boardView.diff);
+    if (req !== boardReq) return;
+    $('boardMsg').textContent = r.rows.length ? '' : 'No scores yet. Be the first!';
+    for (const row of r.rows) {
+      const li = document.createElement('li');
+      if (row.me) li.className = 'me';
+      li.innerHTML = '<span class="brank"></span><span class="bname"></span><span><span class="bscore"></span><span class="bdist"></span></span>';
+      li.querySelector('.brank').textContent = '#' + row.rank;
+      li.querySelector('.bname').textContent = row.name;
+      li.querySelector('.bscore').textContent = row.score;
+      li.querySelector('.bdist').textContent = row.distance + ' m';
+      list.appendChild(li);
+    }
+    if (r.me && r.me.rank > r.rows.length) $('boardMe').textContent = `You: #${r.me.rank} with ${r.me.score}`;
+  } catch {
+    if (req === boardReq) $('boardMsg').textContent = 'Leaderboard not reachable. Check your connection.';
+  }
+}
+$('boardBtn').onclick = () => {
+  audio.click();
+  boardView.diff = g.diffKey;
+  $('nameInput2').value = board.getName();
+  setState('board', 'board');
+  loadBoard();
+};
+$('boardBack').onclick = toMenu;
+$('nameBtn2').onclick = () => { audio.click(); if (saveName($('nameInput2'), $('boardMsg'))) $('boardMsg').textContent = 'Name saved. It updates on the boards with your next posted run.'; };
+
 // ---------- challenge links ----------
 async function shareRun() {
   const url = new URL(location.pathname, location.origin);
@@ -941,7 +1036,7 @@ function updateCamera(dt) {
   const st = g.state;
   if (st === 'paused') return;
   let target = RIG_CHASE, k = 10;
-  if (['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'loading'].includes(st)) { target = rigFront(); k = 3; }
+  if (['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board', 'loading'].includes(st)) { target = rigFront(); k = 3; }
   else if (st === 'intro') { target = g.introT < 0.7 ? rigFront() : RIG_CHASE; k = 3.4; }
   else if (st === 'dying' || st === 'over') {
     target = camera.aspect < 0.8 ? { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 } : RIG_OVER;
@@ -1081,7 +1176,7 @@ function update(rawDt) {
     g.overT += rawDt;
     player.root.rotation.x *= Math.exp(-rawDt * 5);                         // gets back up
     player.update(rawDt, 0, g.isBest && g.overT > 1.2 ? 'celebrate' : 'dizzy', g.powers, g.real);
-  } else if (['menu', 'credits', 'settings', 'shop', 'install', 'trophies'].includes(g.state)) {
+  } else if (['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'].includes(g.state)) {
     player.update(rawDt, 0, 'idle', g.powers, g.real);
   }
   particles.update(dt);
@@ -1135,7 +1230,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
@@ -1270,7 +1365,7 @@ function offerUpdate(sw) {
   showUpdate();
 }
 function showUpdate() {
-  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies'].includes(g.state);
+  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies', 'board'].includes(g.state);
   $('updateBar').classList.toggle('hidden', !(waitingSW && calm));
 }
 $('updateBtn').onclick = () => {

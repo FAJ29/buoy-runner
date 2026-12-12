@@ -54,6 +54,14 @@ After a run, **Challenge a friend** shares a link that gives them your exact cou
 
 **Trophies:** 21 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.
 
+### World leaderboard
+
+Scores can be posted to a public leaderboard: all time and this week for each difficulty, and one board
+for each day's Daily Run. You pick a nickname the first time. Only the nickname, score, distance, coins
+and run length are stored, with a random id made on your device. The backend is a free Supabase project;
+`docs/leaderboard.sql` holds its tables and the checks every score must pass. The source is public, so
+the checks keep scores humanly possible rather than cheat-proof.
+
 ### The sea
 
 - **Day, sunset and night.** Every run starts sunny at midday. A full day takes 2000 m: sunset comes at about 840 m and night at about 1200 m, when the walkway lamps glow.

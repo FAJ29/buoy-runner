@@ -81,6 +81,7 @@
         <button id="playBtn" class="primary">Play</button>
         <button id="dailyBtn" class="daily">Daily Run<small id="dailyInfo"></small></button>
         <button id="shopBtn">Shop</button>
+        <button id="boardBtn" class="hidden">🌍 Leaderboard</button>
         <button id="trophyBtn">Trophies<small id="trophyInfo"></small></button>
         <button id="settingsBtn">Settings</button>
         <button id="tutorialBtn">Tutorial</button>
@@ -120,6 +121,13 @@
         <dt>Difficulty</dt><dd id="finalDiff">Medium</dd>
       </dl>
       <div id="overNotes" class="notes"></div>
+      <div id="worldBox" class="world hidden">
+        <p id="worldMsg"></p>
+        <div id="nameRow" class="namerow hidden">
+          <input id="nameInput" maxlength="12" placeholder="Nickname" autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Nickname for the leaderboard">
+          <button id="nameBtn" class="primary">Post score</button>
+        </div>
+      </div>
       <input id="shareLink" class="hidden" readonly aria-label="Challenge link">
       <div class="buttons column">
         <button id="restartBtn" class="primary">Run again</button>
@@ -168,6 +176,27 @@
       <div id="shopItems"></div>
       <p id="shopMsg" class="help"></p>
       <div class="buttons"><button id="shopBack" class="primary">Done</button></div>
+    </div>
+  </div>
+
+  <div id="board" class="screen">
+    <div class="panel">
+      <h1>Leaderboard</h1>
+      <div id="boardTabs" class="diffs" role="group" aria-label="Board">
+        <button class="diff" data-kind="all">All time</button>
+        <button class="diff" data-kind="week">This week</button>
+        <button class="diff" data-kind="daily">Daily Run</button>
+      </div>
+      <div id="boardDiffs" class="diffs" role="group" aria-label="Difficulty"></div>
+      <p id="boardMsg" class="help"></p>
+      <ol id="boardList" class="board"></ol>
+      <p id="boardMe" class="help"></p>
+      <div class="namerow">
+        <input id="nameInput2" maxlength="12" placeholder="Nickname" autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Nickname">
+        <button id="nameBtn2">Save name</button>
+      </div>
+      <p class="help">Posting a score shares your nickname, score, distance and coins. Nothing else.</p>
+      <div class="buttons"><button id="boardBack" class="primary">Done</button></div>
     </div>
   </div>
 

@@ -1,0 +1,63 @@
+// Public leaderboard (Supabase). The game only ever calls three checked functions: start a run
+// (get a ticket), submit a finished run, and read a board. See docs/leaderboard.sql.
+// With no address configured, or offline, every call quietly does nothing.
+import { BOARD } from './config.js';
+
+const P = 'buoyRunner.';
+const get = (k) => { try { return localStorage.getItem(P + k); } catch { return null; } };
+const set = (k, v) => { try { localStorage.setItem(P + k, v); } catch { /* private mode */ } };
+
+let cfg = { ...BOARD };
+export function configure(url, key) { cfg = { url, key }; }       // tests point this at a local server
+export const enabled = () => !!(cfg.url && cfg.key);
+
+export function device() {
+  let d = get('device');
+  if (!d || !/^[A-Za-z0-9-]{16,40}$/.test(d)) {
+    d = crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    set('device', d);
+  }
+  return d;
+}
+
+const BAD = /(fuck|shit|cunt|nigg|fagg|bitch|dick|cock|pussy|rape|nazi|hitler|porn|penis|vagina|whore|slut|admin)/;
+export const getName = () => get('name') || '';
+// Returns '' if the name is fine, otherwise what is wrong with it.
+export function nameProblem(n) {
+  n = String(n || '').trim();
+  if (n.length < 3 || n.length > 12) return 'Use 3 to 12 characters.';
+  if (!/^[A-Za-z0-9 _-]+$/.test(n)) return 'Letters, digits, spaces, - and _ only.';
+  if (BAD.test(n.toLowerCase().replace(/[ _-]/g, ''))) return 'Pick a different name.';
+  return '';
+}
+export function setName(n) { set('name', String(n).trim()); }
+
+async function rpc(fn, body) {
+  const res = await fetch(`${cfg.url.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: cfg.key, Authorization: `Bearer ${cfg.key}` },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
+  });
+  if (!res.ok) {
+    let msg = '';
+    try { msg = (await res.json()).message || ''; } catch { /* not JSON */ }
+    throw new Error(msg || 'HTTP ' + res.status);
+  }
+  return res.json();
+}
+
+// board: 'easy' | 'medium' | 'hard' | 'daily:YYYY-MM-DD'. Resolves to a ticket id, or null.
+export function startTicket(board) {
+  if (!enabled()) return Promise.resolve(null);
+  return rpc('br_start', { p_device: device(), p_board: board }).catch(() => null);
+}
+// run: { score, distance, coins, secs }. Resolves to { rank, best } or throws.
+export async function submit(ticket, run) {
+  return rpc('br_submit', { p_ticket: ticket, p_name: getName(), p_score: Math.floor(run.score), p_distance: Math.floor(run.distance),
+    p_coins: Math.floor(run.coins), p_secs: Math.floor(run.secs) });
+}
+// kind: 'all' | 'week' | 'daily'; key: difficulty, or the date for daily. Resolves to { rows, me }.
+export function top(kind, key) {
+  return rpc('br_top', { p_kind: kind, p_key: key, p_device: device(), p_limit: 50 });
+}
