@@ -103,6 +103,17 @@ export class Player {
     fx.stars.position.y = 1.85;
   }
 
+  // Shop cosmetic: colour of the beacon lamp. Materials are cloned so nothing else changes colour.
+  setBeacon(color) {
+    if (!this.lamp) return;
+    this.lamp.o.traverse((m) => {
+      if (!m.isMesh) return;
+      if (!m.userData.ownMat) { m.material = m.material.clone(); m.userData.ownMat = true; }
+      m.material.color?.set(color);
+      if (m.material.emissive) m.material.emissive.set(color);
+    });
+  }
+
   setSkin(name) {
     for (const [k, o] of Object.entries(this.skins)) if (o) o.visible = k === name;
   }

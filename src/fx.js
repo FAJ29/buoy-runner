@@ -29,7 +29,7 @@ export class Particles {
   }
 
   // Burst of n particles at (x, y, z).
-  burst(x, y, z, n, color, { speed = 6, up = 6, size = 0.18, life = 1.1, spread = 1 } = {}) {
+  burst(x, y, z, n, color, { speed = 6, up = 6, size = 0.18, life = 1.1, spread = 1, grav = 22 } = {}) {
     this._c.set(color);
     for (let k = 0; k < n; k++) {
       const i = this.next = (this.next + 1) % this.cap;
@@ -44,6 +44,7 @@ export class Particles {
       p.spin = (Math.random() - 0.5) * 16;
       p.size = size * (0.6 + Math.random() * 0.8);
       p.life = p.max = life * (0.7 + Math.random() * 0.6);
+      p.grav = grav;
       this.mesh.setColorAt(i, this._c);
     }
     this.mesh.instanceColor.needsUpdate = true;
@@ -62,7 +63,7 @@ export class Particles {
       any = true;
       p.life -= dt;
       if (p.life <= 0) { this.mesh.setMatrixAt(i, this.zero); continue; }
-      p.vy -= 22 * dt;
+      p.vy -= p.grav * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       if (p.y < -0.7) { p.y = -0.7; p.vy *= -0.2; p.vx *= 0.6; p.vz *= 0.6; }
       p.rx += p.spin * dt; p.ry += p.spin * 0.7 * dt;

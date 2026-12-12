@@ -9,10 +9,24 @@ import { bindInput } from './input.js';
 import { GameAudio } from './audio.js';
 import { Particles } from './fx.js';
 import { bendObject, updateBend } from './bend.js';
+import { bank, shop, SHOP, SHOP_LABEL, missions, daily, hints, exportSave, importSave, randomSeed } from './meta.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
+
+// A challenge link (?seed=&diff=&score=) replays a friend's exact course with their score to beat.
+let challenge = null;
+{
+  const seed = Number(params.get('seed')) >>> 0, score = Math.floor(Number(params.get('score')) || 0);
+  const dk = params.get('diff');
+  if (seed && DIFFICULTY[dk]) challenge = { seed, diff: dk, score };
+  if (params.has('seed')) {
+    params.delete('seed'); params.delete('diff'); params.delete('score');
+    const q = params.toString();
+    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+  }
+}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const store = {
@@ -26,7 +40,7 @@ if (store.get(STORE.best) && !store.get(STORE.best + '.medium')) store.set(STORE
 let savedSettings = {};
 try { savedSettings = JSON.parse(store.get(STORE.settings, '{}')) || {}; } catch { /* ignore a damaged entry */ }
 const settings = Object.assign(
-  { master: 0.8, music: 0.5, sfx: 0.8, muted: false, graphics: 'auto', reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches },
+  { master: 0.8, music: 0.5, sfx: 0.8, muted: false, graphics: 'auto', vibrate: true, reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches },
   savedSettings,
 );
 const saveSettings = () => store.set(STORE.settings, JSON.stringify(settings));
@@ -92,6 +106,7 @@ resize();
 
 const audio = new GameAudio(settings);
 const particles = new Particles(scene);
+const trail = new Particles(scene, 48);
 const world = new World(scene, quality);
 const spawner = new Spawner(scene, quality, particles);
 let player = null;
@@ -105,9 +120,13 @@ const g = {
   diffKey: DIFFICULTY[store.get(STORE.difficulty)] ? store.get(STORE.difficulty) : 'medium',
   skin: SKINS.includes(store.get(STORE.skin)) ? store.get(STORE.skin) : SKINS[0],
   powers: { speed: 0, shield: 0, magnet: 0, double: 0 },
+  mode: 'normal',          // normal | daily | challenge
+  runDiffKey: null, seed: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0,
+  combo: 0, lastCoin: -9, hitstop: 0, hint: null, trailT: 0, missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [],
 };
-const diff = () => DIFFICULTY[g.diffKey];
-const bestKey = () => STORE.best + '.' + g.diffKey;
+const diff = () => DIFFICULTY[g.runDiffKey || g.diffKey];
+const buzz = (ms) => { if (settings.vibrate && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* not allowed */ } };
+const bestKey = () => STORE.best + '.' + (g.runDiffKey || g.diffKey);
 const getBest = () => Number(store.get(bestKey(), 0)) || 0;
 
 // Milestone camera swoops need an empty stretch of track, so no obstacles spawn there.
@@ -118,7 +137,7 @@ function quietZone(d) {
   return d > m - 8 && d < m + 2.6 * speedAt(diff(), m) + 6;
 }
 
-const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings'];
+const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying'].includes(g.state));
@@ -126,6 +145,12 @@ function show(id) {
 function setState(s, screen) { g.state = s; show(screen); }
 
 function newRun() {
+  g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'challenge' && challenge ? challenge.diff : null;
+  g.seed = g.mode === 'daily' ? daily.seed() : g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
+  Object.assign(g, { jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
+    missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
+  $('combo').classList.add('hidden');
+  $('hint').classList.remove('show');
   Object.assign(g, { distance: 0, score: 0, coins: 0, stage: diff().startStage, shake: 0, timeScale: 1, swoop: null,
     swoopPending: 0, nextMilestone: MILESTONE_EVERY, isBest: false, bestAnnounced: false, lastNear: -9,
     swoops: 0, nearMisses: 0 });
@@ -134,12 +159,15 @@ function newRun() {
   g.speed = diff().start;
   player.reset();
   world.reset(0);
-  spawner.reset(diff(), quietZone);
+  spawner.reset(diff(), quietZone, g.seed);
   particles.clear();
+  trail.clear();
   hud(true);
 }
 
-function startRun() {
+function startRun(mode = g.mode) {
+  g.mode = mode === 'challenge' && !challenge ? 'normal' : mode;
+  missions.startRun();
   audio.unlock();
   audio.setPaused(false);
   newRun();
@@ -157,6 +185,7 @@ function endIntro() {
 }
 
 function toMenu() {
+  if (g.mode === 'daily') g.mode = 'normal';
   audio.setPaused(false);
   newRun();
   audio.startMusic();
@@ -177,14 +206,33 @@ function pause(on) {
 }
 
 function gameOver() {
+  checkMissions(true);
+  const banked = bank.add(g.coins);
   g.isBest = g.score > g.best && g.score > 0;
   if (g.isBest) { g.best = Math.floor(g.score); store.set(bestKey(), g.best); }
   $('finalScore').textContent = Math.floor(g.score);
   $('finalDist').textContent = Math.floor(g.distance) + ' m';
   $('finalCoins').textContent = g.coins;
   $('finalBest').textContent = g.best;
-  $('finalDiff').textContent = diff().label;
+  $('finalDiff').textContent = diff().label + (g.mode === 'daily' ? ' (Daily Run)' : g.mode === 'challenge' ? ' (Challenge)' : '');
+  $('finalBank').textContent = banked;
   $('newBest').classList.toggle('hidden', !g.isBest);
+  const lines = [];
+  if (g.mode === 'daily') {
+    const r = daily.finish(g.score);
+    lines.push(r.isBest ? `New Daily best: ${r.best}` : `Today's Daily best: ${r.best}`);
+    if (r.bonus) lines.push(`Daily bonus +${r.bonus} coins`);
+    $('finalBank').textContent = bank.get();
+  }
+  if (g.mode === 'challenge' && challenge) {
+    const s = Math.floor(g.score);
+    lines.push(s > challenge.score ? `Challenge beaten! ${s} vs ${challenge.score}` : `Challenge: ${challenge.score - s} short of ${challenge.score}`);
+  }
+  for (const m of g.runMissions) lines.push(`✔ ${m.text} +${m.reward}`);
+  $('shareLink').classList.add('hidden');
+  $('overNotes').innerHTML = '';
+  for (const l of lines) { const p = document.createElement('p'); p.textContent = l; $('overNotes').appendChild(p); }
+  $('shareBtn').textContent = g.mode === 'daily' ? 'Share score' : 'Challenge a friend';
   g.overT = 0;
   spawner.clearNear(player.z, 14);
   audio.stopMusic();
@@ -203,11 +251,17 @@ for (const [k, p] of Object.entries(POWERS)) {
   $('powers').appendChild(row);
   powerRows[k] = { row, fill: row.querySelector('.fill') };
 }
+function showTarget() {
+  const on = g.mode === 'challenge' && !!challenge;
+  $('targetStat').classList.toggle('hidden', !on);
+}
 function hud(force) {
+  if (force) showTarget();
   if (force) for (const k in hudCache) delete hudCache[k];
   setText('score', String(Math.floor(g.score)));
   setText('coins', String(g.coins));
   setText('dist', Math.floor(g.distance) + ' m');
+  if (g.mode === 'challenge' && challenge) setText('target', g.score > challenge.score ? 'Beaten!' : String(challenge.score));
   $('mult').classList.toggle('hidden', !(g.powers.double > 0));
   for (const [k, r] of Object.entries(powerRows)) {
     const left = g.powers[k];
@@ -271,6 +325,13 @@ function refreshMenu() {
   for (const b of $('diffs').children) b.classList.toggle('selected', b.dataset.diff === g.diffKey);
   $('menuBest').textContent = getBest();
   $('menuDiff').textContent = diff().label;
+  $('menuBank').textContent = bank.get();
+  const d = daily.state();
+  $('dailyInfo').textContent = d.rewarded ? `Today's best: ${d.best}` : `+${50} coins today`;
+  renderMissions($('menuMissions'));
+  $('challengeBox').classList.toggle('hidden', !challenge);
+  if (challenge) $('challengeText').textContent = `Beat ${challenge.score} on ${DIFFICULTY[challenge.diff].label}, on your friend's exact course.`;
+  $('playBtn').textContent = challenge ? 'Play challenge' : 'Play';
 }
 
 let settingsFrom = 'menu';
@@ -279,6 +340,8 @@ function openSettings() {
   for (const k of ['master', 'music', 'sfx']) $('set_' + k).value = Math.round(settings[k] * 100);
   $('set_muted').checked = settings.muted;
   $('set_reduce').checked = settings.reduceMotion;
+  $('set_vibrate').checked = settings.vibrate;
+  $('saveMsg').textContent = '';
   $('set_graphics').value = settings.graphics;
   graphicsNote();
   setState('settings', 'settings');
@@ -317,13 +380,14 @@ function onInput(action) {
     if (action === 'pause') pause(true); else endIntro();   // any input skips the intro
   } else if (g.state === 'playing') {
     if (action === 'left' || action === 'right') { if (player.move(action === 'left' ? -1 : 1)) audio.lane(); }
-    else if (action === 'up') { if (player.jump()) audio.jump(); }
-    else if (action === 'down') { player.slide(); audio.slide(); }
+    else if (action === 'up') { if (player.jump()) { audio.jump(); g.jumps++; } }
+    else if (action === 'down') { player.slide(); audio.slide(); g.slides++; }
     else if (action === 'pause') pause(true);
+    if (g.hint && g.hint.answers.includes(action)) endHint();
   } else if (g.state === 'paused') {
     if (action === 'pause' || action === 'confirm') pause(false);
   } else if (g.state === 'menu') {
-    if (action === 'confirm' || action === 'up') startRun();
+    if (action === 'confirm' || action === 'up') startRun(challenge ? 'challenge' : 'normal');
     else if (action === 'left' || action === 'right') {
       const i = SKINS.indexOf(g.skin) + (action === 'left' ? -1 : 1);
       selectSkin(SKINS[(i + SKINS.length) % SKINS.length]);
@@ -335,6 +399,8 @@ function onInput(action) {
     if (action === 'confirm' || action === 'pause') toMenu();
   } else if (g.state === 'settings') {
     if (action === 'pause') closeSettings();
+  } else if (g.state === 'shop') {
+    if (action === 'pause') toMenu();
   }
 }
 bindInput(onInput);
@@ -342,9 +408,28 @@ bindInput(onInput);
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, () => audio.unlock(), { passive: true });
 canvas.addEventListener('pointerdown', () => { if (g.state === 'intro') endIntro(); });  // a tap skips the intro
 
-$('playBtn').onclick = startRun;
-$('restartBtn').onclick = startRun;
-$('restartBtn2').onclick = startRun;
+$('playBtn').onclick = () => startRun(challenge ? 'challenge' : 'normal');
+$('dailyBtn').onclick = () => startRun('daily');
+$('restartBtn').onclick = () => startRun();
+$('restartBtn2').onclick = () => startRun();
+$('shopBtn').onclick = openShop;
+$('shopBack').onclick = toMenu;
+$('shareBtn').onclick = shareRun;
+$('challengeCancel').onclick = () => { challenge = null; if (g.mode === 'challenge') g.mode = 'normal'; refreshMenu(); };
+$('set_vibrate').onchange = (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(30); };
+$('copySave').onclick = async () => {
+  const code = exportSave();
+  $('saveCode').value = code;
+  try { await navigator.clipboard.writeText(code); $('saveMsg').textContent = 'Save code copied. Keep it somewhere safe.'; }
+  catch { $('saveCode').select(); $('saveMsg').textContent = 'Select the code above and copy it.'; }
+};
+$('loadSave').onclick = () => {
+  try {
+    importSave($('saveCode').value);
+    $('saveMsg').textContent = 'Save loaded. Restarting…';
+    setTimeout(() => location.reload(), 600);
+  } catch (e) { $('saveMsg').textContent = e.message; }
+};
 $('menuBtn').onclick = toMenu;
 $('menuBtn2').onclick = toMenu;
 $('resumeBtn').onclick = () => pause(false);
@@ -363,17 +448,24 @@ document.addEventListener('visibilitychange', () => {
 const events = {
   coin() {
     g.coins++;
+    g.combo = g.real - g.lastCoin < 0.6 ? g.combo + 1 : 1;
+    g.lastCoin = g.real;
+    if (g.combo >= 5) { setText('comboN', '×' + g.combo); $('combo').classList.remove('hidden'); }
     g.score += SCORE.perCoin * (g.powers.double > 0 ? 2 : 1);
     audio.coin(g.real);
     player.pulseBeacon();
   },
   power(type) {
     g.powers[type] = POWERS[type].dur;
+    g.powersN++;
+    buzz(25);
     toast(POWERS[type].label + '!', 1.2);
     audio.power(type);
     player.play('spin');
   },
   smash(o) {
+    g.smashes++;
+    buzz(20);
     g.shake = Math.max(g.shake, 0.25);
     audio.smash();
     particles.burst(o.cx, 0.8, o.z, 14, '#c99258', { speed: 5, up: 6 });
@@ -385,6 +477,8 @@ const events = {
     const bonus = SCORE.nearMiss * (g.powers.double > 0 ? 2 : 1);
     g.score += bonus;
     popup(`Close! +${bonus}`);
+    buzz(15);
+    if (!settings.reduceMotion) g.hitstop = 0.09;   // a beat of slow motion sells the close call
     audio.near();
     if (!player.act) player.play('look', { side });
   },
@@ -407,10 +501,151 @@ const events = {
     g.swoop = null;
     g.swoopPending = 0;
     player.dead = true;
+    buzz([60, 40, 90]);
+    $('combo').classList.add('hidden');
+    $('hint').classList.remove('show');
+    g.hint = null;
     audio.crash();
     particles.burst(player.x, 1, player.z - 0.5, 16, '#ff6a00', { speed: 4, up: 5, size: 0.14 });
   },
 };
+
+
+// ---------- first-run hints ----------
+// The first time each obstacle type comes at you, time slows and a prompt says what to do.
+const touch = matchMedia('(pointer: coarse)').matches;
+const HINTS = {
+  block: { text: touch ? 'Swipe left or right to dodge!' : 'Press ← or → to dodge!', answers: ['left', 'right'] },
+  barrier: { text: touch ? 'Swipe up to jump!' : 'Press ↑ or Space to jump!', answers: ['up', 'left', 'right'] },
+  gate: { text: touch ? 'Swipe down to slide under!' : 'Press ↓ to slide under!', answers: ['down', 'left', 'right'] },
+  gap: { text: touch ? 'Swipe up to jump the gap!' : 'Press ↑ to jump the gap!', answers: ['up', 'left', 'right'] },
+  barrel: { text: touch ? 'Barrel! Jump it or swipe aside' : 'Barrel! Jump it or change lane', answers: ['up', 'left', 'right'] },
+  crane: { text: touch ? 'Swipe down to slide under the net!' : 'Press ↓ to slide under the net!', answers: ['down', 'left', 'right'] },
+};
+let hintsSeen = hints.seen();
+function updateHint() {
+  if (g.hint) {
+    const o = g.hint.o;
+    if (!o.on || !o.live || o.z - 1 > player.z) endHint();
+    return;
+  }
+  if (hintsSeen.size >= Object.keys(HINTS).length) return;
+  const lead = g.speed * 1.1;
+  for (const o of spawner.obstacles) {
+    if (!o.on || !o.live || o.flying || !HINTS[o.type] || hintsSeen.has(o.type)) continue;
+    const ahead = player.z - o.z;
+    const inLane = Math.abs(o.cx - player.x) < (o.hit?.hw ?? 1) + 0.5;
+    if (ahead > 0 && ahead < lead && inLane) {
+      g.hint = { o, type: o.type, answers: HINTS[o.type].answers };
+      $('hint').textContent = HINTS[o.type].text;
+      $('hint').classList.add('show');
+      return;
+    }
+  }
+}
+function endHint() {
+  if (!g.hint) return;
+  hints.mark(g.hint.type);
+  hintsSeen = hints.seen();
+  g.hint = null;
+  $('hint').classList.remove('show');
+}
+
+// ---------- cosmetics ----------
+let look = shop.equipped();
+function applyCosmetics() {
+  look = shop.equipped();
+  player?.setBeacon(look.beacon.color);
+}
+function emitTrail(dt) {
+  const cols = look.trail.colors;
+  if (!cols.length) return;
+  g.trailT -= dt;
+  if (g.trailT > 0) return;
+  g.trailT = 0.035;
+  const c = cols[Math.floor(g.t * 8) % cols.length];
+  trail.burst(player.x, player.y + (player.sliding > 0 && player.grounded ? 0.3 : 0.65), player.z + 0.45, 1, c,
+    { speed: 0.4, up: 0.3, size: 0.09, life: 0.45, spread: 0.45, grav: -1 });
+}
+
+// ---------- missions ----------
+function checkMissions(final) {
+  const run = { coins: g.coins, dist: Math.floor(g.distance), near: g.nearMisses, powers: g.powersN,
+    jumps: g.jumps, slides: g.slides, smashes: g.smashes };
+  const delta = { coins: g.coins - g.mark.coins, dist: run.dist - g.mark.dist, runs: final ? 1 : 0 };
+  g.mark = { coins: g.coins, dist: run.dist };
+  const done = missions.update(run, delta);
+  for (const m of done) {
+    g.runMissions.push(m);
+    if (!final) { toast(`Mission done! +${m.reward} coins`, 1.8); audio.newBest(); }
+  }
+}
+function renderMissions(el) {
+  el.innerHTML = '';
+  for (const m of missions.state().active) {
+    const li = document.createElement('li');
+    const pct = Math.min(100, (100 * m.progress) / m.target);
+    const runOnly = missions.scope(m) === 'run';
+    li.innerHTML = `<span class="mtext"></span><span class="mreward">+${m.reward}</span>` +
+      (runOnly ? '' : `<div class="bar"><div class="fill" style="width:${pct.toFixed(0)}%"></div></div>`);
+    li.querySelector('.mtext').textContent = missions.text(m) + (runOnly ? '' : ` (${Math.floor(m.progress)}/${m.target})`);
+    el.appendChild(li);
+  }
+}
+
+// ---------- shop ----------
+function openShop() {
+  renderShop();
+  setState('shop', 'shop');
+}
+function renderShop() {
+  $('shopBank').textContent = bank.get();
+  const root = $('shopItems');
+  root.innerHTML = '';
+  const eq = shop.equipped();
+  for (const [cat, items] of Object.entries(SHOP)) {
+    const h = document.createElement('h2');
+    h.textContent = SHOP_LABEL[cat];
+    root.appendChild(h);
+    const grid = document.createElement('div');
+    grid.className = 'shopgrid';
+    for (const item of items) {
+      const b = document.createElement('button');
+      const owned = shop.isOwned(cat, item);
+      const on = eq[cat].id === item.id;
+      b.className = 'shopitem' + (on ? ' selected' : '') + (owned ? '' : ' locked');
+      const sw = cat === 'beacon' ? item.color : (item.colors[0] || '#dfe7ee');
+      const grad = cat === 'trail' && item.colors.length > 1 ? `linear-gradient(90deg, ${item.colors.join(', ')})` : sw;
+      b.innerHTML = `<span class="swatch" style="background:${grad}"></span><span class="iname"></span><span class="iprice"></span>`;
+      b.querySelector('.iname').textContent = item.name;
+      b.querySelector('.iprice').textContent = on ? 'On' : owned ? 'Owned' : `🪙 ${item.price}`;
+      b.onclick = () => {
+        const r = shop.choose(cat, item);
+        if (r === 'poor') { shopMsg(`You need ${item.price - bank.get()} more coins.`); audio.click(); return; }
+        if (r === 'bought') { shopMsg(`Bought ${item.name}!`); audio.newBest(); } else { shopMsg(''); audio.click(); }
+        applyCosmetics();
+        renderShop();
+      };
+      grid.appendChild(b);
+    }
+    root.appendChild(grid);
+  }
+}
+function shopMsg(t) { $('shopMsg').textContent = t; }
+
+// ---------- challenge links ----------
+async function shareRun() {
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set('seed', String(g.seed));
+  url.searchParams.set('diff', g.runDiffKey || g.diffKey);
+  url.searchParams.set('score', String(Math.floor(g.score)));
+  const text = `I scored ${Math.floor(g.score)} on Buoy Runner (${diff().label}). Same course, can you beat it?`;
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Buoy Runner challenge', text, url: url.href }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(`${text} ${url.href}`); toast('Challenge link copied!', 1.8); }
+  catch { $('shareLink').value = url.href; $('shareLink').classList.remove('hidden'); $('shareLink').select(); }
+}
 
 // ---------- camera rig ----------
 // Orbits the bot: theta 0 = in front of it (menu side, -Z), PI = behind it (chase).
@@ -432,7 +667,7 @@ function updateCamera(dt) {
   const st = g.state;
   if (st === 'paused') return;
   let target = RIG_CHASE, k = 10;
-  if (st === 'menu' || st === 'credits' || st === 'settings' || st === 'loading') { target = rigFront(); k = 3; }
+  if (st === 'menu' || st === 'credits' || st === 'settings' || st === 'shop' || st === 'loading') { target = rigFront(); k = 3; }
   else if (st === 'intro') { target = g.introT < 0.7 ? rigFront() : RIG_CHASE; k = 3.4; }
   else if (st === 'dying' || st === 'over') {
     target = camera.aspect < 0.8 ? { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 } : RIG_OVER;
@@ -472,6 +707,8 @@ function update(rawDt) {
     ts = 1 - 0.6 * Math.sin(Math.PI * clamp(u, 0, 1));
     if (u >= 1) g.swoop = null;
   }
+  if (g.hitstop > 0) { g.hitstop -= rawDt; ts *= 0.3; }
+  if (g.hint) ts *= 0.3;
   g.timeScale = ts;
   const dt = rawDt * ts;
   g.t += dt;
@@ -491,6 +728,12 @@ function update(rawDt) {
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) audio.land();
     spawner.update({ player, dt, t: g.t, speed: g.speed, powers: g.powers }, events);
+    if (g.state === 'playing') {
+      updateHint();
+      emitTrail(dt);
+      if (g.combo >= 5 && g.real - g.lastCoin > 0.6) { g.combo = 0; $('combo').classList.add('hidden'); }
+      if ((g.missionT += rawDt) > 0.5) { g.missionT = 0; checkMissions(false); }
+    }
 
     if (g.state === 'playing') {
       const st = stageAt(g.distance, diff());
@@ -523,10 +766,11 @@ function update(rawDt) {
     g.overT += rawDt;
     player.root.rotation.x *= Math.exp(-rawDt * 5);                         // gets back up
     player.update(rawDt, 0, g.isBest && g.overT > 1.2 ? 'celebrate' : 'dizzy', g.powers, g.real);
-  } else if (g.state === 'menu' || g.state === 'credits' || g.state === 'settings') {
+  } else if (g.state === 'menu' || g.state === 'credits' || g.state === 'settings' || g.state === 'shop') {
     player.update(rawDt, 0, 'idle', g.powers, g.real);
   }
   particles.update(dt);
+  trail.update(dt);
   world.update(dt, player.z, g.t);
   updateBend(g.distance, player.z, settings.reduceMotion ? 0.35 : 1);
   updateCamera(rawDt);
@@ -553,7 +797,7 @@ function frame(now) {
 if (DEBUG) {
   window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera,
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
-    setDiff: (k) => selectDiff(k), toMenu, events };
+    setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
 
 // ---------- boot ----------
@@ -565,6 +809,7 @@ new GLTFLoader().load(
     bendObject(scene);   // world, bot, effects and particles all follow the track bend
     spawner.warm(renderer, camera, Object.values(player.fx));
     selectSkin(g.skin);
+    applyCosmetics();
     toMenu();
     snapCamera = true;
   },

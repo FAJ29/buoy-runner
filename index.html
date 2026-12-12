@@ -35,12 +35,15 @@
       <div class="stat"><span class="label">Score</span><span id="score">0</span><span id="mult" class="mult hidden">×2</span></div>
       <div class="stat"><span class="label">Coins</span><span id="coins">0</span></div>
       <div class="stat"><span class="label">Distance</span><span id="dist">0 m</span></div>
+      <div id="targetStat" class="stat target hidden"><span class="label">Beat</span><span id="target">0</span></div>
       <button id="muteBtn" class="icon hudbtn" aria-label="Mute">🔊</button>
       <button id="pauseBtn" class="icon hudbtn" aria-label="Pause">❚❚</button>
     </div>
     <div id="powers"></div>
     <div id="toast"></div>
     <div id="popup"></div>
+    <div id="combo" class="combo hidden">Coin streak <span id="comboN">×5</span></div>
+    <div id="hint"></div>
     <div id="edgeWarn"></div>
     <div id="fps" class="hidden"></div>
   </div>
@@ -49,15 +52,24 @@
     <div class="panel wide">
       <h1>Buoy Runner</h1>
       <p class="sub">Run the floating walkway. Dodge, jump, slide, grab coins.</p>
+      <p class="bankline">🪙 <span id="menuBank">0</span> coins</p>
+      <div id="challengeBox" class="challenge hidden">
+        <strong>Challenge!</strong> <span id="challengeText"></span>
+        <button id="challengeCancel" class="link">No thanks</button>
+      </div>
       <h2>Choose a skin</h2>
       <div id="skins" class="skins"></div>
       <h2>Difficulty</h2>
       <div id="diffs" class="diffs" role="group" aria-label="Difficulty"></div>
       <div class="buttons">
         <button id="playBtn" class="primary">Play</button>
+        <button id="dailyBtn" class="daily">Daily Run<small id="dailyInfo"></small></button>
+        <button id="shopBtn">Shop</button>
         <button id="settingsBtn">Settings</button>
         <button id="creditsBtn">Credits</button>
       </div>
+      <h2>Missions</h2>
+      <ul id="menuMissions" class="missions"></ul>
       <p class="best">Best score (<span id="menuDiff">Medium</span>): <span id="menuBest">0</span></p>
       <p class="help desktop-only">← → or A D: change lane · ↑ W Space: jump · ↓ S: slide · P or Esc: pause</p>
       <p class="help touch-only">Swipe left or right to change lane, up to jump, down to slide.</p>
@@ -84,11 +96,15 @@
         <dt>Score</dt><dd id="finalScore">0</dd>
         <dt>Distance</dt><dd id="finalDist">0 m</dd>
         <dt>Coins</dt><dd id="finalCoins">0</dd>
+        <dt>Coin bank</dt><dd id="finalBank">0</dd>
         <dt>Best</dt><dd id="finalBest">0</dd>
         <dt>Difficulty</dt><dd id="finalDiff">Medium</dd>
       </dl>
+      <div id="overNotes" class="notes"></div>
+      <input id="shareLink" class="hidden" readonly aria-label="Challenge link">
       <div class="buttons column">
         <button id="restartBtn" class="primary">Run again</button>
+        <button id="shareBtn">Challenge a friend</button>
         <button id="menuBtn">Main menu</button>
       </div>
     </div>
@@ -109,8 +125,24 @@
         <p id="graphicsNote" class="note"></p>
         <label class="check"><input id="set_muted" type="checkbox"> Mute all sound</label>
         <label class="check"><input id="set_reduce" type="checkbox"> Reduce motion (no camera swoops, gentler track bends)</label>
+        <label class="check"><input id="set_vibrate" type="checkbox"> Vibration (Android phones)</label>
       </div>
+      <h2>Save backup</h2>
+      <p class="help">Copy this code to move your coins and unlocks to another device, or to restore them if the browser clears its storage.</p>
+      <textarea id="saveCode" rows="3" placeholder="Paste a save code here to load it"></textarea>
+      <div class="buttons"><button id="copySave">Copy save code</button><button id="loadSave">Load code</button></div>
+      <p id="saveMsg" class="help"></p>
       <div class="buttons"><button id="settingsBack" class="primary">Done</button></div>
+    </div>
+  </div>
+
+  <div id="shop" class="screen">
+    <div class="panel">
+      <h1>Shop</h1>
+      <p class="bankline">🪙 <span id="shopBank">0</span> coins</p>
+      <div id="shopItems"></div>
+      <p id="shopMsg" class="help"></p>
+      <div class="buttons"><button id="shopBack" class="primary">Done</button></div>
     </div>
   </div>
 

@@ -25,7 +25,14 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 | Slide | ↓ or S | Swipe down |
 | Pause | P or Esc | Pause button |
 
-Pick a skin and Easy, Medium or Hard on the start screen. Speed keeps rising the longer
+Pick a skin and Easy, Medium or Hard on the start screen.
+
+Coins you grab are saved in a coin bank. Spend them in the Shop on beacon colours and trails. Three
+missions on the start screen pay extra coins. The Daily Run is the same course for everyone that day.
+After a run, **Challenge a friend** shares a link that gives them your exact course and your score to
+beat. Settings has a save code to move your coins to another device.
+
+ Speed keeps rising the longer
 you run. Settings has volume, mute and a Reduce motion option.
 
 ## Install on a phone

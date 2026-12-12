@@ -1,7 +1,8 @@
 // Obstacles, coins and power-up pickups: spawning, pooling, collisions and
 // near-miss detection. Meshes are pooled: hidden and reused, never re-created in play.
 import * as THREE from 'three';
-import { LANES, STAGES, POWERS, PHYS } from './config.js';
+import { LANES, STAGES, POWERS, PHYS, speedAt } from './config.js';
+import { rng, randomSeed } from './meta.js';
 import { box, cyl, cone, merged, vcMaterial } from './geo.js';
 import { bendObject } from './bend.js';
 
@@ -153,8 +154,11 @@ function pickupMesh(type) {
   return g;
 }
 
-const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const pick = (a) => a[(Math.random() * a.length) | 0];
+// Course randomness comes from a seeded generator, so a seed always builds the same course.
+// Visual-only randomness (smashed pieces, particles) keeps Math.random and never touches it.
+let R = Math.random;
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pick = (a) => a[(R() * a.length) | 0];
 
 export function stageAt(d, diff) {
   let s = diff.startStage;
@@ -200,7 +204,8 @@ export class Spawner {
     this._up = new THREE.Vector3(0, 1, 0);
   }
 
-  reset(diff, quiet) {
+  reset(diff, quiet, seed) {
+    R = rng(seed || randomSeed());
     this.diff = diff;
     this.quiet = quiet;   // quiet(d) -> true where no obstacles may spawn (milestone swoops)
     for (const o of this.obstacles) this._release(o);
@@ -208,7 +213,7 @@ export class Spawner {
     for (let i = 0; i < this.coinCap; i++) { this.coins[i].on = false; this.coinMesh.setMatrixAt(i, this._zero); }
     this.coinMesh.instanceMatrix.needsUpdate = true;
     this.nextZ = -45;
-    this.nextPickup = 260 + Math.random() * 150;
+    this.nextPickup = 260 + R() * 150;
     this.lastSpecial = 0;
   }
 
@@ -263,9 +268,8 @@ export class Spawner {
   }
 
   _pickup(lane, z) {
-    const free = this.pickups.filter((p) => !p.on);
-    if (!free.length) return;
-    const p = pick(free);
+    const p = pick(this.pickups);          // drawn from all types, so the course does not depend on what is still on screen
+    if (p.on) return;
     Object.assign(p, { on: true, x: LANES[lane], y: 1.0, z });
     p.mesh.visible = true;
   }
@@ -280,7 +284,7 @@ export class Spawner {
     const st = stageAt(d, this.diff);
     const F = new Set(STAGES.slice(0, st + 1).map((s) => s.feature));
     const special = d - this.lastSpecial > 70;
-    const r = Math.random();
+    const r = R();
     if (special && F.has('ship') && r < 0.14) return this._shipRow(z, d);
     if (special && F.has('crane') && r < 0.26) return this._craneRow(z, d);
     if (special && F.has('barrel') && r < 0.4) return this._barrelRow(z, d);
@@ -289,8 +293,8 @@ export class Spawner {
     if (F.has('gate')) types.push('gate');
     if (F.has('gap')) types.push('gap');
     let count = 1;
-    if (F.has('triple')) count = Math.random() < 0.45 ? 3 : 2;
-    else if (F.has('double')) count = Math.random() < 0.6 ? 2 : 1;
+    if (F.has('triple')) count = R() < 0.45 ? 3 : 2;
+    else if (F.has('double')) count = R() < 0.6 ? 2 : 1;
     const row = [null, null, null];
     shuffle([0, 1, 2]).slice(0, count).forEach((l) => { row[l] = pick(types); });
     // Fairness: never three blocks; one lane must always be passable.
@@ -300,7 +304,7 @@ export class Spawner {
     // Coins: a line, an arc over a barrier or gap, or a low line through a gate.
     const lanes = shuffle([0, 1, 2]).filter((l) => row[l] !== 'block');
     const cl = lanes[0];
-    if (cl !== undefined && Math.random() < 0.85) {
+    if (cl !== undefined && R() < 0.85) {
       const x = LANES[cl];
       if (row[cl] === 'barrier' || row[cl] === 'gap') {
         for (let k = -3; k <= 3; k++) this._coin(x, 0.9 + 1.0 * (1 - (k / 3.6) ** 2), z + k * 1.7);
@@ -315,12 +319,12 @@ export class Spawner {
       const free = [0, 1, 2].filter((l) => row[l] === null && l !== cl);
       if (free.length) {
         this._pickup(pick(free), z);
-        this.nextPickup = d + 300 + Math.random() * 250;
+        this.nextPickup = d + 300 + R() * 250;
       }
     }
 
     // Tight combo: a second, single obstacle shortly after, in a lane that was open.
-    if (F.has('tight') && Math.random() < 0.35) {
+    if (F.has('tight') && R() < 0.35) {
       const open = [0, 1, 2].filter((l) => row[l] === null);
       if (open.length) this._obstacle(pick(['barrier', 'gate']), pick(open), z - 9);
       return 9;
@@ -333,7 +337,7 @@ export class Spawner {
     const lane = pick([0, 1, 2]);
     const o = this._obstacle('barrel', lane, z - 22);
     o.rolling = false;
-    this._coinLine((lane + 1 + (Math.random() < 0.5 ? 1 : 0)) % 3, z - 22);
+    this._coinLine((lane + 1 + (R() < 0.5 ? 1 : 0)) % 3, z - 22);
     this.lastSpecial = d;
     return 22;
   }
@@ -341,11 +345,11 @@ export class Spawner {
   _craneRow(z, d) {
     const o = this._obstacle('crane', 1, z - 6);
     o.mesh.position.x = 0;
-    o.phase = Math.random() * Math.PI * 2;
-    o.omega = 2.6 + Math.random() * 0.6;
+    o.phase = R() * Math.PI * 2;
+    o.omega = 2.6 + R() * 0.6;
     // Half the time the net swings over two lanes only (between the middle lane
     // and one side), so changing lane works as well as sliding.
-    const side = Math.random() < 0.5 ? 0 : (Math.random() < 0.5 ? -1 : 1);
+    const side = R() < 0.5 ? 0 : (R() < 0.5 ? -1 : 1);
     o.pivotX = side * 1.1;
     o.amp = side ? 0.32 : CRANE.amp;
     o.mesh.userData.pivot.position.x = o.pivotX;
@@ -356,13 +360,13 @@ export class Spawner {
   }
 
   _shipRow(z, d) {
-    const side = Math.random() < 0.5 ? -1 : 1;           // -1: comes from the left
-    const lanesHit = Math.random() < 0.5 ? 1 : 2;
+    const side = R() < 0.5 ? -1 : 1;           // -1: comes from the left
+    const lanesHit = R() < 0.5 ? 1 : 2;
     const oz = z - 14;
     const o = this._obstacle('ship', side < 0 ? 0 : 2, oz);
     // Tip of the bow ends at a lane edge, so either 1 or 2 lanes are blocked, never 3.
     const tip = side * (lanesHit === 1 ? 1.1 : -1.1);
-    Object.assign(o, { side, lanesHit, tip, state: 'wait', bob: Math.random() * 6 });
+    Object.assign(o, { side, lanesHit, tip, state: 'wait', bob: R() * 6 });
     o.finalX = tip + side * 1.3;                         // boat origin so the bow tip lands at `tip`
     o.mesh.rotation.set(0, side < 0 ? 0 : Math.PI, 0);
     o.mesh.position.set(o.finalX + side * SHIP.startOffset, -0.2, oz);
@@ -427,7 +431,8 @@ export class Spawner {
     while (this.nextZ > pz - 120) {
       const d = -this.nextZ;
       const extra = this._row(this.nextZ, d);
-      this.nextZ -= this.gapFor(d, speed) + extra;
+      // Spacing uses the base speed at that distance (not a Speed boost), so a seed always gives the same course.
+      this.nextZ -= this.gapFor(d, speedAt(this.diff, d)) + extra;
     }
 
     const pb = player.box;

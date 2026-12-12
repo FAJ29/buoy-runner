@@ -1,6 +1,6 @@
 // Buoy Runner service worker: precaches the game so it runs offline.
 // Bump VERSION whenever any precached file changes, or players keep the old copy.
-const VERSION = 'buoy-runner-v6';
+const VERSION = 'buoy-runner-v7';
 
 const PRECACHE = [
   './',
@@ -17,6 +17,7 @@ const PRECACHE = [
   './src/player.js',
   './src/spawner.js',
   './src/world.js',
+  './src/meta.js',
   './vendor/three.module.js',
   './vendor/three.core.js',
   './vendor/addons/loaders/GLTFLoader.js',

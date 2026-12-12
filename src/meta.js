@@ -1,0 +1,201 @@
+// Progress that lasts between runs: coin bank, shop, missions, Daily Run,
+// first-run hints and the save backup code. Everything lives in localStorage.
+
+const P = 'buoyRunner.';
+export const KEYS = {
+  bank: P + 'bank', owned: P + 'owned', equip: P + 'equip', missions: P + 'missions',
+  hints: P + 'hints', daily: P + 'daily',
+};
+
+const read = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
+
+// ---------- seeded random numbers (same seed, same course) ----------
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export const randomSeed = () => (Math.random() * 2 ** 31) >>> 0 || 1;
+export function hashSeed(text) {
+  let h = 2166136261;
+  for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return h >>> 0 || 1;
+}
+
+// ---------- coin bank ----------
+export const bank = {
+  get: () => Math.max(0, Math.floor(Number(read(KEYS.bank, 0)) || 0)),
+  add(n) { const v = this.get() + Math.max(0, Math.floor(n)); write(KEYS.bank, v); return v; },
+  spend(n) { const v = this.get(); if (v < n) return false; write(KEYS.bank, v - n); return true; },
+};
+
+// ---------- shop ----------
+// Cosmetics only: the four body skins stay free.
+export const SHOP = {
+  beacon: [
+    { id: 'red', name: 'Red', price: 0, color: '#ff2a1a' },
+    { id: 'green', name: 'Green', price: 100, color: '#2bff6a' },
+    { id: 'cyan', name: 'Cyan', price: 150, color: '#1ee8ff' },
+    { id: 'purple', name: 'Purple', price: 200, color: '#b04bff' },
+    { id: 'gold', name: 'Gold', price: 400, color: '#ffd21a' },
+  ],
+  trail: [
+    { id: 'none', name: 'None', price: 0, colors: [] },
+    { id: 'bubbles', name: 'Bubbles', price: 250, colors: ['#e8fbff', '#9fe3ff'] },
+    { id: 'sparks', name: 'Sparks', price: 400, colors: ['#ffb02e', '#ff6a00'] },
+    { id: 'mint', name: 'Mint', price: 400, colors: ['#7dffc8', '#2bd99a'] },
+    { id: 'rainbow', name: 'Rainbow', price: 1000, colors: ['#ff3b3b', '#ffa12b', '#ffe14d', '#3bdc6a', '#3ba7ff', '#9a5cff'] },
+  ],
+};
+export const SHOP_LABEL = { beacon: 'Beacon colour', trail: 'Trail' };
+
+export const shop = {
+  owned() { const o = read(KEYS.owned, []); return new Set(Array.isArray(o) ? o : []); },
+  isOwned(cat, item) { return item.price === 0 || this.owned().has(cat + ':' + item.id); },
+  equipped() {
+    const e = read(KEYS.equip, {}) || {};
+    const out = {};
+    for (const cat of Object.keys(SHOP)) {
+      const item = SHOP[cat].find((i) => i.id === e[cat]);
+      out[cat] = item && this.isOwned(cat, item) ? item : SHOP[cat][0];
+    }
+    return out;
+  },
+  equip(cat, item) {
+    const e = read(KEYS.equip, {}) || {};
+    e[cat] = item.id;
+    write(KEYS.equip, e);
+  },
+  // Returns 'equipped' | 'bought' | 'poor'.
+  choose(cat, item) {
+    if (!this.isOwned(cat, item)) {
+      if (!bank.spend(item.price)) return 'poor';
+      const o = this.owned(); o.add(cat + ':' + item.id); write(KEYS.owned, [...o]);
+      this.equip(cat, item);
+      return 'bought';
+    }
+    this.equip(cat, item);
+    return 'equipped';
+  },
+};
+
+// ---------- missions ----------
+// scope 'run': must be done within one run. scope 'total': adds up over runs.
+const MISSION_TYPES = [
+  { key: 'coins', scope: 'run', text: (n) => `Grab ${n} coins in one run`, base: 60, step: 30 },
+  { key: 'dist', scope: 'run', text: (n) => `Run ${n} m in one run`, base: 500, step: 250 },
+  { key: 'near', scope: 'run', text: (n) => `Get ${n} close calls in one run`, base: 3, step: 2 },
+  { key: 'powers', scope: 'run', text: (n) => `Pick up ${n} power-ups in one run`, base: 2, step: 1 },
+  { key: 'jumps', scope: 'run', text: (n) => `Jump ${n} times in one run`, base: 15, step: 8 },
+  { key: 'slides', scope: 'run', text: (n) => `Slide ${n} times in one run`, base: 10, step: 6 },
+  { key: 'smashes', scope: 'run', text: (n) => `Smash ${n} obstacles in one run`, base: 3, step: 2 },
+  { key: 'coins', scope: 'total', text: (n) => `Collect ${n} coins in total`, base: 300, step: 200 },
+  { key: 'dist', scope: 'total', text: (n) => `Run ${n} m in total`, base: 3000, step: 2000 },
+  { key: 'runs', scope: 'total', text: (n) => `Play ${n} runs`, base: 5, step: 3 },
+];
+
+function makeMission(level, avoid) {
+  const pool = MISSION_TYPES.map((t, i) => i).filter((i) => !avoid.includes(i));
+  const type = pool[(Math.random() * pool.length) | 0];
+  const t = MISSION_TYPES[type];
+  const lv = level + ((Math.random() * 2) | 0);
+  const target = t.base + t.step * lv;
+  return { type, target, progress: 0, reward: 40 + 15 * lv };
+}
+
+export const missions = {
+  state() {
+    let s = read(KEYS.missions, null);
+    if (!s || !Array.isArray(s.active) || s.active.length !== 3 || s.active.some((m) => !MISSION_TYPES[m.type])) {
+      s = { level: 0, done: 0, active: [] };
+      while (s.active.length < 3) s.active.push(makeMission(0, s.active.map((m) => m.type)));
+      write(KEYS.missions, s);
+    }
+    return s;
+  },
+  text(m) { return MISSION_TYPES[m.type].text(m.target); },
+  scope(m) { return MISSION_TYPES[m.type].scope; },
+  // A run starts: progress on one-run missions goes back to zero.
+  startRun() {
+    const s = this.state();
+    for (const m of s.active) if (this.scope(m) === 'run') m.progress = 0;
+    write(KEYS.missions, s);
+  },
+  // run: the run's counters so far; delta: what was added since the last call (for totals).
+  // Returns the missions finished by this update (already paid into the bank).
+  update(run, delta) {
+    const s = this.state();
+    const done = [];
+    s.active.forEach((m, i) => {
+      const t = MISSION_TYPES[m.type];
+      m.progress = t.scope === 'run' ? Math.max(m.progress, run[t.key] || 0) : m.progress + (delta[t.key] || 0);
+      if (m.progress >= m.target) {
+        done.push({ text: t.text(m.target), reward: m.reward });
+        bank.add(m.reward);
+        s.done++;
+        if (s.done % 3 === 0) s.level++;
+        s.active[i] = makeMission(s.level, s.active.map((x) => x.type));
+      }
+    });
+    write(KEYS.missions, s);
+    return done;
+  },
+};
+
+// ---------- Daily Run ----------
+export function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export const DAILY_BONUS = 50;
+export const daily = {
+  seed: () => hashSeed('buoy-daily-' + today()),
+  state() {
+    const s = read(KEYS.daily, null);
+    return s && s.date === today() ? s : { date: today(), best: 0, rewarded: false };
+  },
+  // Records a finished Daily Run. Returns { best, isBest, bonus }.
+  finish(score) {
+    const s = this.state();
+    const isBest = score > s.best;
+    if (isBest) s.best = Math.floor(score);
+    let bonus = 0;
+    if (!s.rewarded) { s.rewarded = true; bonus = DAILY_BONUS; bank.add(bonus); }
+    write(KEYS.daily, s);
+    return { best: s.best, isBest, bonus };
+  },
+};
+
+// ---------- first-run hints ----------
+export const hints = {
+  seen() { const h = read(KEYS.hints, []); return new Set(Array.isArray(h) ? h : []); },
+  mark(type) { const h = this.seen(); h.add(type); write(KEYS.hints, [...h]); },
+};
+
+// ---------- save backup ----------
+export function exportSave() {
+  const data = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith(P)) data[k] = localStorage.getItem(k);
+  }
+  return 'BUOY1-' + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+}
+// Throws with a readable message if the code is not valid.
+export function importSave(code) {
+  const c = String(code || '').trim();
+  if (!c.startsWith('BUOY1-')) throw new Error('That is not a Buoy Runner save code.');
+  let data;
+  try { data = JSON.parse(decodeURIComponent(escape(atob(c.slice(6))))); } catch { throw new Error('The save code is damaged or incomplete.'); }
+  if (!data || typeof data !== 'object') throw new Error('The save code is damaged or incomplete.');
+  const entries = Object.entries(data).filter(([k, v]) => k.startsWith(P) && typeof v === 'string');
+  if (!entries.length) throw new Error('The save code has nothing in it.');
+  for (const [k, v] of entries) localStorage.setItem(k, v);
+  return entries.length;
+}
