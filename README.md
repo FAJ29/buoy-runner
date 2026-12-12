@@ -12,19 +12,19 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 | --- | --- | --- |
 | ![Running at midday past floating solar islands with the x5 flow multiplier](docs/screenshots/sunny-solar.jpg) | ![Sunset sky over wind turbines, lamps glowing along the walkway](docs/screenshots/sunset-wind.jpg) | ![Night run with glowing walkway lamps and a moonlit sea](docs/screenshots/night-lamps.jpg) |
 
-| The whale breaches every 500 m | Snow | Rain |
-| --- | --- | --- |
-| ![A blocky whale leaps out of the sea beside the walkway](docs/screenshots/whale.jpg) | ![Running through snow toward a giant snowball](docs/screenshots/snow.jpg) | ![Running in the rain](docs/screenshots/rain.jpg) |
+| The whale breaches every 500 m | Rogue drone boss chase | Snow | Rain |
+| --- | --- | --- | --- |
+| ![A blocky whale leaps out of the sea beside the walkway](docs/screenshots/whale.jpg) | ![The rogue cargo drone drops gates across the walkway in the wind park](docs/screenshots/boss.jpg) | ![Running through snow toward a giant snowball](docs/screenshots/snow.jpg) | ![Running in the rain](docs/screenshots/rain.jpg) |
 
-| Start screen: coin bank, Daily Run, missions | Shop: beacon colours and trails | Trophies and stats |
+| Start screen: coin bank, Daily Run, missions | Shop: colours, trails and power-up upgrades | Trophies and stats |
 | --- | --- | --- |
-| ![Start screen with coin bank, skin prices, Daily Run, Trophies and missions](docs/screenshots/menu.jpg) | ![Shop with beacon colours and trails priced in coins](docs/screenshots/shop.jpg) | ![Trophies page with 12 of 19 trophies earned](docs/screenshots/trophies.jpg) |
+| ![Start screen with coin bank, skin prices, Daily Run, Trophies and missions](docs/screenshots/menu.jpg) | ![Shop with beacon colours, trails and power-up upgrades priced in coins](docs/screenshots/shop.jpg) | ![Trophies page with 12 of 21 trophies earned](docs/screenshots/trophies.jpg) |
 
 | Phone: a run | Phone: game over |
 | --- | --- |
 | <img src="docs/screenshots/phone-run.jpg" width="260" alt="Phone run entering the floating solar farm"> | <img src="docs/screenshots/phone-game-over.jpg" width="260" alt="Game over screen with Share score card and Challenge a friend"> |
 
-Screenshots are from v22, taken in a headless browser (software rendering), so they show the look but not the frame rate.
+Screenshots are from v23, taken in a headless browser (software rendering), so they show the look but not the frame rate.
 
 ## Controls
 
@@ -39,7 +39,8 @@ Pick a skin and Easy, Medium or Hard on the start screen.
 
 ### Scoring and coins
 
-Coins you grab are saved in a coin bank. Spend them on the Racer, Astronaut and Explorer skins, or in the Shop on beacon colours and trails.
+Coins you grab are saved in a coin bank. Spend them on the Racer, Astronaut and Explorer skins, or in the Shop on beacon colours, trails and
+power-up upgrades (five levels for each power-up: each level makes it last 15% longer, and the magnet also reaches further).
 
 The **flow multiplier** goes up one step for each close call, smashed obstacle, power-up and every 10th coin of a streak, up to ×5. It drops back to ×1 after 7 seconds with none of these.
 
@@ -47,13 +48,14 @@ Very rarely a life ring floats by: it forgives one crash in that run.
 Three missions on the start screen pay extra coins. The Daily Run is the same course for everyone that day.
 After a run, **Challenge a friend** shares a link that gives them your exact course and your score to beat.
 
-**Trophies:** 19 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, run through a storm). The Trophies page also shows your lifetime stats.
+**Trophies:** 21 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.
 
 ### The sea
 
 - **Day, sunset and night.** Every run starts sunny at midday. A full day takes 2000 m: sunset comes at about 840 m and night at about 1200 m, when the walkway lamps glow.
 - **Weather.** Rain brings lightning that strikes a glowing lane. Snow brings giant snowballs you must dodge.
 - **Seagulls.** Low flocks appear after 600 m: slide under them.
+- **Rogue drone.** From 1500 m, and every 1700 m after that, a cargo drone flies ahead for 620 m and drops crates, bars and gates onto lanes marked in red. Outlast it for 100 coins.
 - **Scenery.** A whale breaches every 500 m, dolphin pods leap beside the walkway, and the route passes a floating solar farm and an offshore wind park. The scenery is for show only: it does not change the course, so challenge links stay fair.
 
 ### Look and feel
