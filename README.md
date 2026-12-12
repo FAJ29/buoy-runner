@@ -8,17 +8,23 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 
 ## Screenshots
 
-| Start screen: coin bank, Daily Run, missions | Shop: beacon colours and trails | Snow |
+| A sunny run past the floating solar farm | Sunset in the offshore wind park | Night: glowing lamps and moonlight |
 | --- | --- | --- |
-| ![Start screen with coin bank, skin prices, Daily Run, Tutorial and missions](docs/screenshots/menu.jpg) | ![Shop with beacon colours and trails priced in coins](docs/screenshots/shop.jpg) | ![Running through snow](docs/screenshots/snow.jpg) |
+| ![Running at midday past floating solar islands with the x5 flow multiplier](docs/screenshots/sunny-solar.jpg) | ![Sunset sky over wind turbines, lamps glowing along the walkway](docs/screenshots/sunset-wind.jpg) | ![Night run with glowing walkway lamps and a moonlit sea](docs/screenshots/night-lamps.jpg) |
 
-| Rain | Seagulls, crane and a Life ring | |
+| The whale breaches every 500 m | Snow | Rain |
 | --- | --- | --- |
-| ![Running in the rain](docs/screenshots/rain.jpg) | ![A flock of seagulls, the crane net and a Life ring ahead](docs/screenshots/seagulls-life-ring.jpg) | |
+| ![A blocky whale leaps out of the sea beside the walkway](docs/screenshots/whale.jpg) | ![Running through snow toward a giant snowball](docs/screenshots/snow.jpg) | ![Running in the rain](docs/screenshots/rain.jpg) |
 
-| Phone: challenge link | Phone: Tutorial | Phone: game over and Challenge a friend |
+| Start screen: coin bank, Daily Run, missions | Shop: beacon colours and trails | Trophies and stats |
 | --- | --- | --- |
-| <img src="docs/screenshots/phone-challenge.jpg" width="260" alt="Start screen opened from a challenge link"> | <img src="docs/screenshots/phone-tutorial.jpg" width="260" alt="Tutorial hint telling you to swipe to dodge"> | <img src="docs/screenshots/phone-game-over.jpg" width="260" alt="Game over screen with Share score card and Challenge a friend"> |
+| ![Start screen with coin bank, skin prices, Daily Run, Trophies and missions](docs/screenshots/menu.jpg) | ![Shop with beacon colours and trails priced in coins](docs/screenshots/shop.jpg) | ![Trophies page with 12 of 19 trophies earned](docs/screenshots/trophies.jpg) |
+
+| Phone: a run | Phone: game over |
+| --- | --- |
+| <img src="docs/screenshots/phone-run.jpg" width="260" alt="Phone run entering the floating solar farm"> | <img src="docs/screenshots/phone-game-over.jpg" width="260" alt="Game over screen with Share score card and Challenge a friend"> |
+
+Screenshots are from v22, taken in a headless browser (software rendering), so they show the look but not the frame rate.
 
 ## Controls
 
@@ -31,27 +37,59 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 
 Pick a skin and Easy, Medium or Hard on the start screen.
 
+### Scoring and coins
+
 Coins you grab are saved in a coin bank. Spend them on the Racer, Astronaut and Explorer skins, or in the Shop on beacon colours and trails.
+
+The **flow multiplier** goes up one step for each close call, smashed obstacle, power-up and every 10th coin of a streak, up to ×5. It drops back to ×1 after 7 seconds with none of these.
+
 Very rarely a life ring floats by: it forgives one crash in that run.
-Weather rolls in now and then: rain brings lightning that strikes a glowing lane, snow brings giant
-snowballs you must dodge. Low flocks of seagulls appear after 600 m: slide under them.
+Three missions on the start screen pay extra coins. The Daily Run is the same course for everyone that day.
+After a run, **Challenge a friend** shares a link that gives them your exact course and your score to beat.
+
+**Trophies:** 19 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, run through a storm). The Trophies page also shows your lifetime stats.
+
+### The sea
+
+- **Day, sunset and night.** Every run starts sunny at midday. A full day takes 2000 m: sunset comes at about 840 m and night at about 1200 m, when the walkway lamps glow.
+- **Weather.** Rain brings lightning that strikes a glowing lane. Snow brings giant snowballs you must dodge.
+- **Seagulls.** Low flocks appear after 600 m: slide under them.
+- **Scenery.** A whale breaches every 500 m, dolphin pods leap beside the walkway, and the route passes a floating solar farm and an offshore wind park. The scenery is for show only: it does not change the course, so challenge links stay fair.
+
+### Look and feel
+
+- HDR rendering with bloom and tone mapping, an animated sea, a sky that follows the time of day, and real-time shadows (also on phones).
+- Glowing sparks, camera banking in the bends, a camera swoop at each 500 m milestone, and a slow-motion crash.
+- Taps you can feel on iPhone (the "Vibration and taps" setting) and vibration on Android.
+
 New to the game? Press **Tutorial** on the start screen.
 
-The installed app updates itself: it checks for a new version when opened, and shows
-**Update now** on the menu (never mid-run). Saved coins and scores are kept. Three
-missions on the start screen pay extra coins. The Daily Run is the same course for everyone that day.
-After a run, **Challenge a friend** shares a link that gives them your exact course and your score to
-beat. Settings has a save code to move your coins to another device.
+## Settings
 
- Speed keeps rising the longer
-you run. Settings has volume, mute and a Reduce motion option.
+- Volume, music and sound effects, Mute, and **Reduce motion** (no camera swoops, gentler bends).
+- **Graphics:** *Maximum (adapts if slow)* is the default. It starts at full quality and steps the resolution down if the frame rate falls under 55 fps. *Maximum, locked* never steps down. *Battery saver* turns the effects off.
+- **Show frame rate:** shows fps, render scale and quality step during a run.
+- iPhone: **Play sound even when the silent switch is on**, and an app icon badge when today's Daily Run is waiting.
+- **Save code:** copy it to move your coins, skins and trophies to another device.
+
+## Performance
+
+The minimum target device is the **iPhone 14 Pro**. On it the game averages about 60 fps on the default Maximum graphics setting. Older or slower phones adapt automatically, or you can pick Battery saver.
 
 ## Install on a phone
 
+- **iPhone (Safari):** open the link, tap Share → *Add to Home Screen*. The game shows a short install guide the first time.
 - **Android (Chrome):** open the link, then menu ⋮ → *Add to Home screen* / *Install app*.
-- **iPhone (Safari):** open the link, tap Share → *Add to Home Screen*.
 
 After the first load it also works offline.
+
+As an installed app on iPhone it has a launch splash screen, keeps the screen awake during a run,
+asks the phone to keep its saved data, shares a score card image, and supports game controllers.
+
+**Updates:** the installed app checks for a new version each time you open it, and shows **Update now** on the menu
+(never mid-run). Your coins, trophies and scores are kept. The version number is at the bottom of Settings.
+
+Note for iPhone: the home-screen app and Safari keep separate saved data. Use the save code in Settings to move progress between them.
 
 ## Run locally
 
