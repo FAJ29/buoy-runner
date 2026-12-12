@@ -971,7 +971,20 @@ $('cardBtn').onclick = async () => {
   audio.click();
   const info = { score: Math.floor(g.score), distance: Math.floor(g.distance), coins: g.coins,
     label: g.mode === 'daily' ? 'Daily Run' : g.mode === 'tutorial' ? 'Tutorial' : diff().label };
-  const blob = await pwa.scoreCard(renderer.domElement, () => renderer.render(scene, camera), info);
+  // Photo camera: in front of the bot, a little to the side and above, so the face, the whole body
+  // and some sea and walkway behind it are in frame. Rendered at the card's own aspect, so no cropping.
+  const cardCam = new THREE.PerspectiveCamera(50, 960 / 760, 0.1, 220);
+  const px = player.x, py = player.y, pz = player.z;
+  cardCam.position.set(px + 1.1, py + 1.6, pz - 3.7);
+  cardCam.lookAt(px + 0.15, py + 0.85, pz + 1.0);
+  const ratio = renderer.getPixelRatio();
+  const blob = await pwa.scoreCard(renderer.domElement, () => {
+    renderer.setPixelRatio(1);
+    renderer.setSize(960, 760, false);
+    renderer.render(scene, cardCam);
+  }, info);
+  renderer.setPixelRatio(ratio);
+  resize();
   if (!blob) return;
   const file = new File([blob], 'buoy-runner-score.png', { type: 'image/png' });
   const url = new URL(location.pathname, location.origin);
