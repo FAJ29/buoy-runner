@@ -4,6 +4,7 @@
 const P = 'buoyRunner.';
 export const KEYS = {
   bank: P + 'bank', owned: P + 'owned', equip: P + 'equip', missions: P + 'missions',
+  upgrades: P + 'upgrades',
   hints: P + 'hints', daily: P + 'daily', stats: P + 'stats', trophies: P + 'trophies',
 };
 
@@ -62,6 +63,26 @@ export const skins = {
     if (!bank.spend(SKIN_PRICE[name])) return false;
     const o = shop.owned(); o.add('skin:' + name); write(KEYS.owned, [...o]);
     return true;
+  },
+};
+
+// Power-up upgrades: five levels each. A level adds 15% to how long the power-up lasts; the magnet
+// also reaches further.
+export const UPGRADE_PRICES = [150, 300, 500, 800, 1200];
+export const UPGRADE_KEYS = ['speed', 'shield', 'magnet', 'double'];
+export const upgrades = {
+  all() { const u = read(KEYS.upgrades, {}); return u && typeof u === 'object' ? u : {}; },
+  level(k) { return Math.max(0, Math.min(UPGRADE_PRICES.length, Math.floor(Number(this.all()[k]) || 0))); },
+  price(k) { return UPGRADE_PRICES[this.level(k)] ?? null; },
+  durMult(k) { return 1 + 0.15 * this.level(k); },
+  magnetBonus() { return 0.8 * this.level('magnet'); },
+  // Returns 'bought' | 'poor' | 'max'.
+  buy(k) {
+    const price = this.price(k);
+    if (price === null) return 'max';
+    if (!bank.spend(price)) return 'poor';
+    const u = this.all(); u[k] = this.level(k) + 1; write(KEYS.upgrades, u);
+    return 'bought';
   },
 };
 
@@ -185,7 +206,7 @@ export const daily = {
 };
 
 // ---------- lifetime stats ----------
-const STAT_ZERO = { runs: 0, dist: 0, coins: 0, secs: 0, near: 0, smashes: 0, powers: 0, jumps: 0, slides: 0, lifeSaves: 0,
+const STAT_ZERO = { bosses: 0, runs: 0, dist: 0, coins: 0, secs: 0, near: 0, smashes: 0, powers: 0, jumps: 0, slides: 0, lifeSaves: 0,
   bestDist: 0, bestCoins: 0, bestFlow: 1, bestStreak: 0, bestNear: 0, nightDist: 0, storms: 0, snows: 0, dailyDays: 0, lastDaily: '' };
 export const stats = {
   get() { return Object.assign({}, STAT_ZERO, read(KEYS.stats, {}) || {}); },
@@ -193,7 +214,7 @@ export const stats = {
   record(run) {
     const s = this.get();
     s.runs++;
-    for (const k of ['dist', 'coins', 'secs', 'near', 'smashes', 'powers', 'jumps', 'slides', 'lifeSaves', 'nightDist', 'storms', 'snows']) s[k] += Math.max(0, Math.floor(run[k] || 0));
+    for (const k of ['dist', 'coins', 'secs', 'near', 'smashes', 'powers', 'jumps', 'slides', 'lifeSaves', 'nightDist', 'storms', 'snows', 'bosses']) s[k] += Math.max(0, Math.floor(run[k] || 0));
     s.bestDist = Math.max(s.bestDist, Math.floor(run.dist));
     s.bestCoins = Math.max(s.bestCoins, run.coins);
     s.bestFlow = Math.max(s.bestFlow, run.flow);
@@ -222,6 +243,8 @@ export const TROPHIES = [
   { id: 'storm', icon: '⛈', name: 'Storm chaser', text: 'Run right through a rain storm', reward: 60, test: (s, r) => r.storms >= 1 },
   { id: 'snow', icon: '❄', name: 'Snow day', text: 'Run right through a snow spell', reward: 60, test: (s, r) => r.snows >= 1 },
   { id: 'life', icon: '🛟', name: 'Second wind', text: 'Get saved by a life ring', reward: 40, test: (s, r) => r.lifeSaves >= 1 },
+  { id: 'boss', icon: '🚁', name: 'Drone down', text: 'Outlast the rogue drone', reward: 100, test: (s, r) => r.bosses >= 1 },
+  { id: 'boss5', icon: '🛡', name: 'Air defence', text: 'Outlast 5 rogue drones in total', reward: 200, test: (s) => s.bosses >= 5 },
   { id: 'hard1000', icon: '🦾', name: 'Hard as nails', text: 'Run 1000 m on Hard', reward: 150, test: (s, r) => r.diff === 'hard' && r.dist >= 1000 },
   { id: 'daily3', icon: '📅', name: 'Regular', text: 'Play the Daily Run on 3 different days', reward: 100, test: (s) => s.dailyDays >= 3 },
   { id: 'runs50', icon: '🎽', name: 'Commuter', text: 'Play 50 runs', reward: 100, test: (s) => s.runs >= 50 },

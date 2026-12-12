@@ -343,10 +343,18 @@ export class Spawner {
   _obstacle(type, lane, z) {
     const o = this._get(type);
     Object.assign(o, { on: true, flying: false, passed: false, lane, x: LANES[lane], cx: LANES[lane], z,
-      vx: 0, vy: 0, spin: 0, live: true });
+      vx: 0, vy: 0, spin: 0, live: true, dropY: 0 });
     o.mesh.visible = true;
     o.mesh.position.set(o.x, type === 'barrel' ? 0.45 : type === 'snowball' ? 0.95 : 0, z);
     o.mesh.rotation.set(0, 0, 0);
+    return o;
+  }
+
+  // Boss: an obstacle that falls from the sky onto a lane and lands just before the bot gets there.
+  drop(type, lane, z) {
+    const o = this._obstacle(type, lane, z);
+    o.dropY = 8;
+    o.mesh.position.y += o.dropY;
     return o;
   }
 
@@ -580,6 +588,12 @@ export class Spawner {
         continue;
       }
       if (o.z - 6 > pz) { this._release(o); continue; }
+      if (o.dropY > 0) {
+        const fall = Math.min(o.dropY, 9.5 * dt);
+        o.dropY -= fall;
+        o.mesh.position.y -= fall;
+        if (o.dropY <= 0) on.landed?.(o);
+      }
       this._animateObstacle(o, ctx, on, pz, speed, t, dt);
 
       const h = o.hit;
@@ -687,7 +701,7 @@ export class Spawner {
   _updateCoins(ctx, on, pb, pz, t, dt) {
     const { player } = ctx;
     const magnet = ctx.powers.magnet > 0;
-    const R2 = POWERS.magnet.radius ** 2;
+    const R2 = (ctx.magnetRadius || POWERS.magnet.radius) ** 2;
     const cy = player.y + 0.75;
     this._q.setFromAxisAngle(this._up, t * 3);
     for (let i = 0; i < this.coinCap; i++) {

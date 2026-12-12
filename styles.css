@@ -85,7 +85,7 @@ button:focus-visible { outline: 3px solid #19b7d6; outline-offset: 2px; }
 #edgeWarn.right { right: 0; opacity: 1; background: linear-gradient(270deg, rgba(255,30,20,0.6), rgba(255,30,20,0)); animation: edgeflash 0.35s ease-in-out infinite alternate; }
 @keyframes edgeflash { from { opacity: 1; } to { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { #edgeWarn.left, #edgeWarn.right { animation: none; } }
-#fps { position: absolute; right: 12px; bottom: 12px; background: rgba(0,0,0,0.5); color: white; padding: 2px 6px; font: 12px monospace; }
+#fps { position: absolute; right: 12px; bottom: 64px; background: rgba(0,0,0,0.5); color: white; padding: 2px 6px; font: 12px monospace; }
 
 .results { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 12px auto; max-width: 240px; text-align: left; }
 .results dt { color: #55607a; }
@@ -204,3 +204,15 @@ textarea#saveCode { width: 100%; font: 12px monospace; border-radius: 10px; bord
 .trophies li.got { background: #fff3cf; }
 .results.wide { max-width: 320px; }
 #trophyBtn small, .daily small { display: block; font-size: 11px; font-weight: 600; }
+
+/* Boss chase: how much of the drone's stretch is left */
+.bossbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 10px); width: min(70vw, 300px); pointer-events: none;
+  background: rgba(16, 24, 40, 0.82); color: #fff; border-radius: 10px; padding: 5px 10px 8px; font-weight: 800; font-size: 13px; text-align: center; }
+.bossbar .bar { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.22); overflow: hidden; margin-top: 4px; }
+.bossbar .fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff2a1a, #ff8a3a); }
+/* Shop: power-up upgrades */
+.upgrade { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; background: #eef4f8; border-radius: 10px; padding: 7px 10px; margin: 6px 0; text-align: left; }
+.upgrade .uname { font-weight: 800; }
+.upgrade .pips { letter-spacing: 3px; color: #ff6a00; font-size: 13px; }
+.upgrade .udesc { grid-column: 1; font-size: 12.5px; color: #55607a; }
+.upgrade button { grid-column: 2; grid-row: 1 / span 2; min-width: 86px; }

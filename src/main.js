@@ -15,7 +15,8 @@ import { Post } from './post.js';
 import { Water } from './water.js';
 import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT } from './scenery.js';
-import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed, stats, trophies, TROPHIES } from './meta.js';
+import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
+import { Boss, bossAt } from './boss.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -170,6 +171,21 @@ const scenery = new Scenery(scene, spray, (big) => {
   audio.splash(big);
   if (big) { g.shake = Math.max(g.shake, 0.3); buzz(30); }
 });
+const boss = new Boss(scene, spawner, sparks, {
+  warn() { toast('⚠ Rogue drone! Watch the red markers', 2.4); audio.horn(); buzz([40, 60, 40]); $('bossBar').classList.remove('hidden'); },
+  drop() { audio.lane(); },
+  down(reward) {
+    g.coins += reward; g.bosses++;
+    g.score += 500 * mult();
+    addFlow();
+    toast(`Drone down! +${reward} coins`, 2.4);
+    audio.shipHit(); audio.newBest();
+    g.shake = Math.max(g.shake, 0.4);
+    buzz([30, 40, 30]);
+    $('bossBar').classList.add('hidden');
+  },
+  gone() { $('bossBar').classList.add('hidden'); },
+});
 let player = null;
 
 // ---------- game state ----------
@@ -195,6 +211,7 @@ const getBest = () => Number(store.get(bestKey(), 0)) || 0;
 
 // Milestone camera swoops need an empty stretch of track, so no obstacles spawn there.
 function quietZone(d) {
+  if (g.mode !== 'tutorial' && bossAt(d, 45) >= 0) return true;     // the drone's stretch has its own obstacles
   const k = Math.round(d / MILESTONE_EVERY);
   if (k < 1) return false;
   const m = k * MILESTONE_EVERY;
@@ -237,6 +254,12 @@ function newRun() {
   sparks.clear();
   spray.clear();
   scenery.reset();
+  boss.reset(g.seed);
+  $('bossBar').classList.add('hidden');
+  g.bosses = 0;
+  g.powerMax = {};
+  for (const k of UPGRADE_KEYS) g.powerMax[k] = POWERS[k].dur * upgrades.durMult(k);
+  g.magnetRadius = POWERS.magnet.radius + upgrades.magnetBonus();
   g.zone = 'sea';
   weather.set(null, true);
   g.weather = null;
@@ -313,7 +336,7 @@ function gameOver() {
   if (g.mode !== 'tutorial') {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
-      storms: g.storms, snows: g.snows, daily: g.mode === 'daily', diff: g.runDiffKey || g.diffKey };
+      storms: g.storms, snows: g.snows, bosses: g.bosses, daily: g.mode === 'daily', diff: g.runDiffKey || g.diffKey };
     const fresh = trophies.check(stats.record(run), run);
     for (const t of fresh) lines.push(`${t.icon} Trophy: ${t.name} +${t.reward}`);
     if (fresh.length) { $('finalBank').textContent = bank.get(); buzz([20, 30, 20]); }
@@ -360,7 +383,7 @@ function hud(force) {
   for (const [k, r] of Object.entries(powerRows)) {
     const left = g.powers[k];
     r.row.classList.toggle('hidden', !(left > 0));
-    if (left > 0) r.fill.style.width = (100 * left / POWERS[k].dur).toFixed(1) + '%';
+    if (left > 0) r.fill.style.width = Math.min(100, 100 * left / g.powerMax[k]).toFixed(1) + '%';
   }
 }
 let toastTimer = 0;
@@ -544,7 +567,7 @@ $('shopBack').onclick = toMenu;
 $('trophyBack').onclick = toMenu;
 $('trophyBtn').onclick = () => {
   audio.click();
-  trophies.check(stats.get(), { dist: 0, coins: 0, near: 0, smashes: 0, flow: 0, streak: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0 });   // ones earned outside a run, like owning every skin
+  trophies.check(stats.get(), { dist: 0, coins: 0, near: 0, smashes: 0, flow: 0, streak: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, bosses: 0 });   // ones earned outside a run, like owning every skin
   const got = trophies.got();
   const list = $('trophyList');
   list.innerHTML = '';
@@ -653,7 +676,7 @@ const events = {
       player.play('spin');
       return;
     }
-    g.powers[type] = POWERS[type].dur;
+    g.powers[type] = g.powerMax[type];
     g.powersN++;
     addFlow();
     sparks.burst(player.x, player.y + 0.9, player.z, 18, POWERS[type].color, { speed: 4, up: 4, size: 0.06, life: 0.6, grav: 8, spread: 0.6 });
@@ -661,6 +684,10 @@ const events = {
     toast(POWERS[type].label + '!', 1.2);
     audio.power(type);
     player.play('spin');
+  },
+  landed(o) {
+    particles.burst(o.cx, 0.1, o.z, 5, '#d9c4a0', { speed: 2.5, up: 1.5, size: 0.12, life: 0.35, spread: 0.8, grav: 5 });
+    audio.land();
   },
   smash(o) {
     g.smashes++;
@@ -852,6 +879,31 @@ function renderShop() {
     }
     root.appendChild(grid);
   }
+  renderUpgrades(root);
+}
+const UPGRADE_TEXT = { speed: 'Speed boost lasts longer', shield: 'Shield lasts longer', magnet: 'Magnet lasts longer and reaches further', double: 'Score ×2 lasts longer' };
+function renderUpgrades(root) {
+  const h = document.createElement('h2');
+  h.textContent = 'Power-up upgrades';
+  root.appendChild(h);
+  for (const k of UPGRADE_KEYS) {
+    const lv = upgrades.level(k), price = upgrades.price(k);
+    const row = document.createElement('div');
+    row.className = 'upgrade';
+    row.innerHTML = '<span class="uname"></span><button></button><span class="udesc"></span>';
+    row.querySelector('.uname').innerHTML = `${POWERS[k].label} <span class="pips">${'●'.repeat(lv)}${'○'.repeat(5 - lv)}</span>`;
+    row.querySelector('.udesc').textContent = `${UPGRADE_TEXT[k]} (${(POWERS[k].dur * upgrades.durMult(k)).toFixed(1)} s)`;
+    const b = row.querySelector('button');
+    b.textContent = price === null ? 'Max' : `🪙 ${price}`;
+    b.disabled = price === null;
+    b.onclick = () => {
+      const r = upgrades.buy(k);
+      if (r === 'poor') { shopMsg(`You need ${price - bank.get()} more coins.`); audio.click(); return; }
+      if (r === 'bought') { shopMsg(`${POWERS[k].label} upgraded!`); audio.newBest(); }
+      renderShop();
+    };
+    root.appendChild(row);
+  }
 }
 function shopMsg(t) { $('shopMsg').textContent = t; }
 
@@ -966,7 +1018,7 @@ function update(rawDt) {
       g.camDip = 0.14;
       particles.burst(player.x, 0.05, player.z, 6, '#d9c4a0', { speed: 2, up: 1.2, size: 0.1, life: 0.35, spread: 0.5, grav: 4 });
     }
-    spawner.update({ player, dt, t: g.t, speed: g.speed, powers: g.powers }, events);
+    spawner.update({ player, dt, t: g.t, speed: g.speed, powers: g.powers, magnetRadius: g.magnetRadius }, events);
     if (g.state === 'playing') {
       const w = spawner.weatherAt(g.distance);
       if (w !== g.weather) {
@@ -999,7 +1051,7 @@ function update(rawDt) {
       if (g.distance >= g.nextMilestone) {
         toast(`${g.nextMilestone} m!`, 1.4);
         audio.milestone();
-        if (!settings.reduceMotion) g.swoopPending = g.real + 2.5;
+        if (!settings.reduceMotion && !boss.active) g.swoopPending = g.real + 2.5;
         else { scenery.breach('side', player.z, g.speed); audio.whale(); }
         g.nextMilestone += MILESTONE_EVERY;
       }
@@ -1034,6 +1086,8 @@ function update(rawDt) {
   }
   particles.update(dt);
   trail.update(dt);
+  boss.update({ dt, player, speed: g.speed, distance: g.distance, t: g.t, playing: g.state === 'playing' && g.mode !== 'tutorial' });
+  if (boss.active) $('bossFill').style.width = (100 * (1 - boss.progress)).toFixed(0) + '%';
   sparks.update(dt);
   spray.update(dt);
   scenery.update({ dt, rawDt, playerZ: player.z, distance: g.distance, speed: g.state === 'playing' ? g.speed : 0, t: g.t, night: atmosphere.night, playing: g.state === 'playing' });
@@ -1081,7 +1135,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
