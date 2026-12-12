@@ -1,6 +1,6 @@
 // Post-processing: the scene is drawn into a high-range, multisampled buffer, bright parts are
 // blurred into a soft glow (bloom), and one final pass adds the glow, tone maps, grades the colour
-// and writes to the screen. About six small extra passes per frame.
+// and writes to the screen. Nine small extra passes per frame, all but one at half size or less.
 import * as THREE from 'three';
 
 const VERT = /* glsl */`
@@ -156,10 +156,10 @@ export class Post {
       const m = this.mips;
       this._pass(this.mPre, this.sceneRT, m[0]);
       for (let i = 1; i < m.length; i++) this._pass(this.mDown, m[i - 1], m[i]);
-      for (let i = m.length - 1; i > 0; i--) this._pass(this.mUp, m[i], m[i - 1]);
+      for (let i = m.length - 1; i > 1; i--) this._pass(this.mUp, m[i], m[i - 1]);   // stop at quarter size: the glow is soft anyway
     }
     this.u.tScene.value = this.sceneRT.texture;
-    this.u.tBloom.value = this.bloom ? this.mips[0].texture : this.black;
+    this.u.tBloom.value = this.bloom ? this.mips[1].texture : this.black;
     this.quad.material = this.mFinal;
     r.setRenderTarget(null);
     r.render(this.quad, this.cam);

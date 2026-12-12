@@ -191,3 +191,16 @@ textarea#saveCode { width: 100%; font: 12px monospace; border-radius: 10px; bord
 .flow .fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ffc928, #ff6a00); }
 .flow.bump { animation: flowbump 0.25s ease-out; }
 @keyframes flowbump { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+/* Trophies and lifetime numbers */
+.trophies { list-style: none; padding: 0; margin: 0 0 8px; text-align: left; font-size: 14px; display: grid; gap: 6px; }
+.trophies li { background: #eef4f8; border-radius: 10px; padding: 6px 10px; display: grid; grid-template-columns: 30px 1fr auto; gap: 0 8px; align-items: center; }
+.trophies .ticon { font-size: 22px; grid-row: span 2; text-align: center; }
+.trophies .tname { font-weight: 800; }
+.trophies .ttext { grid-column: 2; color: #55607a; font-size: 12.5px; }
+.trophies .treward { grid-row: 1 / span 2; grid-column: 3; font-weight: 800; color: #8a5a00; }
+.trophies li.locked { opacity: 0.55; }
+.trophies li.locked .ticon { filter: grayscale(1); }
+.trophies li.got { background: #fff3cf; }
+.results.wide { max-width: 320px; }
+#trophyBtn small, .daily small { display: block; font-size: 11px; font-weight: 600; }

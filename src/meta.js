@@ -4,7 +4,7 @@
 const P = 'buoyRunner.';
 export const KEYS = {
   bank: P + 'bank', owned: P + 'owned', equip: P + 'equip', missions: P + 'missions',
-  hints: P + 'hints', daily: P + 'daily',
+  hints: P + 'hints', daily: P + 'daily', stats: P + 'stats', trophies: P + 'trophies',
 };
 
 const read = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
@@ -181,6 +181,66 @@ export const daily = {
     if (!s.rewarded) { s.rewarded = true; bonus = DAILY_BONUS; bank.add(bonus); }
     write(KEYS.daily, s);
     return { best: s.best, isBest, bonus };
+  },
+};
+
+// ---------- lifetime stats ----------
+const STAT_ZERO = { runs: 0, dist: 0, coins: 0, secs: 0, near: 0, smashes: 0, powers: 0, jumps: 0, slides: 0, lifeSaves: 0,
+  bestDist: 0, bestCoins: 0, bestFlow: 1, bestStreak: 0, bestNear: 0, nightDist: 0, storms: 0, snows: 0, dailyDays: 0, lastDaily: '' };
+export const stats = {
+  get() { return Object.assign({}, STAT_ZERO, read(KEYS.stats, {}) || {}); },
+  // run: counters of the run that just ended. Returns the new totals.
+  record(run) {
+    const s = this.get();
+    s.runs++;
+    for (const k of ['dist', 'coins', 'secs', 'near', 'smashes', 'powers', 'jumps', 'slides', 'lifeSaves', 'nightDist', 'storms', 'snows']) s[k] += Math.max(0, Math.floor(run[k] || 0));
+    s.bestDist = Math.max(s.bestDist, Math.floor(run.dist));
+    s.bestCoins = Math.max(s.bestCoins, run.coins);
+    s.bestFlow = Math.max(s.bestFlow, run.flow);
+    s.bestStreak = Math.max(s.bestStreak, run.streak);
+    s.bestNear = Math.max(s.bestNear, run.near);
+    if (run.daily && s.lastDaily !== today()) { s.lastDaily = today(); s.dailyDays++; }
+    write(KEYS.stats, s);
+    return s;
+  },
+};
+
+// ---------- trophies ----------
+// test(s, r): s = lifetime stats after the run, r = the run itself.
+export const TROPHIES = [
+  { id: 'first', icon: '⚓', name: 'Sea legs', text: 'Finish your first run', reward: 20, test: (s) => s.runs >= 1 },
+  { id: 'd500', icon: '🏃', name: 'Half a kilometre', text: 'Run 500 m in one run', reward: 30, test: (s, r) => r.dist >= 500 },
+  { id: 'd1500', icon: '🏅', name: 'Long walk', text: 'Run 1500 m in one run', reward: 75, test: (s, r) => r.dist >= 1500 },
+  { id: 'd3000', icon: '🏆', name: 'Marathon buoy', text: 'Run 3000 m in one run', reward: 200, test: (s, r) => r.dist >= 3000 },
+  { id: 'c100', icon: '🪙', name: 'Pocket money', text: 'Grab 100 coins in one run', reward: 50, test: (s, r) => r.coins >= 100 },
+  { id: 'c1000', icon: '💰', name: 'Treasure chest', text: 'Collect 1000 coins in total', reward: 100, test: (s) => s.coins >= 1000 },
+  { id: 'streak30', icon: '🧲', name: 'Coin magnet', text: 'Get a coin streak of 30', reward: 50, test: (s, r) => r.streak >= 30 },
+  { id: 'near10', icon: '😬', name: 'Daredevil', text: 'Get 10 close calls in one run', reward: 75, test: (s, r) => r.near >= 10 },
+  { id: 'flow5', icon: '🔥', name: 'In the flow', text: 'Reach the ×5 flow multiplier', reward: 60, test: (s, r) => r.flow >= 5 },
+  { id: 'smash10', icon: '💥', name: 'Wrecking buoy', text: 'Smash 10 obstacles in one run', reward: 60, test: (s, r) => r.smashes >= 10 },
+  { id: 'night', icon: '🌙', name: 'Night owl', text: 'Run 400 m in the dark in one run', reward: 60, test: (s, r) => r.nightDist >= 400 },
+  { id: 'storm', icon: '⛈', name: 'Storm chaser', text: 'Run right through a rain storm', reward: 60, test: (s, r) => r.storms >= 1 },
+  { id: 'snow', icon: '❄', name: 'Snow day', text: 'Run right through a snow spell', reward: 60, test: (s, r) => r.snows >= 1 },
+  { id: 'life', icon: '🛟', name: 'Second wind', text: 'Get saved by a life ring', reward: 40, test: (s, r) => r.lifeSaves >= 1 },
+  { id: 'hard1000', icon: '🦾', name: 'Hard as nails', text: 'Run 1000 m on Hard', reward: 150, test: (s, r) => r.diff === 'hard' && r.dist >= 1000 },
+  { id: 'daily3', icon: '📅', name: 'Regular', text: 'Play the Daily Run on 3 different days', reward: 100, test: (s) => s.dailyDays >= 3 },
+  { id: 'runs50', icon: '🎽', name: 'Commuter', text: 'Play 50 runs', reward: 100, test: (s) => s.runs >= 50 },
+  { id: 'km50', icon: '🌊', name: 'Ocean crosser', text: 'Run 50 km in total', reward: 300, test: (s) => s.dist >= 50000 },
+  { id: 'skins', icon: '👕', name: 'Full wardrobe', text: 'Own all four skins', reward: 150, test: () => Object.keys(SKIN_PRICE).every((k) => skins.owned(k)) },
+];
+export const trophies = {
+  got() { const t = read(KEYS.trophies, {}); return t && typeof t === 'object' && !Array.isArray(t) ? t : {}; },
+  // Unlocks whatever the run earned, pays the rewards, returns the new trophies.
+  check(s, r) {
+    const got = this.got(), fresh = [];
+    for (const t of TROPHIES) {
+      if (got[t.id]) continue;
+      let ok = false;
+      try { ok = !!t.test(s, r); } catch { ok = false; }
+      if (ok) { got[t.id] = today(); bank.add(t.reward); fresh.push(t); }
+    }
+    if (fresh.length) write(KEYS.trophies, got);
+    return fresh;
   },
 };
 

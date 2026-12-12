@@ -14,7 +14,7 @@ import { bendObject, updateBend } from './bend.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
 import { Atmosphere, clockTod } from './atmosphere.js';
-import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed } from './meta.js';
+import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed, stats, trophies, TROPHIES } from './meta.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -54,13 +54,13 @@ const saveSettings = () => store.set(STORE.settings, JSON.stringify(settings));
 
 // ---------- renderer and picture quality ----------
 // Graphics setting: 'auto' starts at the maximum and steps down a ladder if a run drops below
-// about 50 fps; 'sharp' is the maximum, locked; 'battery' is the plain renderer at low resolution.
+// about 55 fps; 'sharp' is the maximum, locked; 'battery' is the plain renderer at low resolution.
 // Each ladder rung: screen pixel ratio cap, shadow map size (0 = off), bloom, and "low" (plain
 // renderer, simple sky and water).
 if (!['auto', 'sharp', 'battery'].includes(settings.graphics)) settings.graphics = 'auto';
 const LADDER = [
-  { ratio: 3, shadow: 2048, bloom: true },
   { ratio: 2.5, shadow: 2048, bloom: true },
+  { ratio: 2.25, shadow: 2048, bloom: true },
   { ratio: 2, shadow: 2048, bloom: true },
   { ratio: 2, shadow: 1024, bloom: true },
   { ratio: 1.5, shadow: 1024, bloom: true },
@@ -72,7 +72,8 @@ const LADDER = [
 const BATTERY = LADDER[7];
 // Auto remembers the rung a phone needed, and each launch tries one rung better again.
 let autoLevel = clamp((Number(settings.autoLevel) || 0) - 1, 0, LADDER.length - 1);
-const Q = () => (settings.graphics === 'sharp' ? LADDER[0] : settings.graphics === 'battery' ? BATTERY : LADDER[autoLevel]);
+const SHARP = { ratio: 3, shadow: 2048, bloom: true };
+const Q = () => (settings.graphics === 'sharp' ? SHARP : settings.graphics === 'battery' ? BATTERY : LADDER[autoLevel]);
 const quality = { shadowSize: params.has('noshadows') ? 0 : Q().shadow };
 const canvas = $('game');
 // Edge smoothing happens in the post-processing buffer, so the canvas itself needs none.
@@ -89,7 +90,7 @@ function applyQuality() {
   if (q.low) post.dispose();
   else {
     const r = renderer.getPixelRatio();
-    post.setSize(w * r, h * r, r > 2.25 ? 2 : 4);
+    post.setSize(w * r, h * r, r > 2.1 ? 2 : 4);
     post.bloom = q.bloom;
   }
   world.setShadows(params.has('noshadows') ? 0 : q.shadow);
@@ -109,7 +110,8 @@ function watchFps(rawMs) {
   if (watch.t < 2000) return;
   const fps = 1000 * watch.frames / watch.t;
   watch.t = 0; watch.frames = 0;
-  watch.bad = fps < 50 ? watch.bad + 1 : 0;
+  watch.fps = fps;
+  watch.bad = fps < 55 ? watch.bad + 1 : 0;
   if (watch.bad >= 2 && autoLevel < LADDER.length - 1) {
     watch.bad = 0;
     watch.grace = 1500;                    // let the change settle before measuring again
@@ -193,7 +195,7 @@ function quietZone(d) {
   return d > m - 8 && d < m + 2.6 * speedAt(diff(), m) + 6;
 }
 
-const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install'];
+const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying'].includes(g.state));
@@ -209,7 +211,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'daily' ? daily.seed() : g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0 });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0 });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -299,6 +301,14 @@ function gameOver() {
     lines.push(s > challenge.score ? `Challenge beaten! ${s} vs ${challenge.score}` : `Challenge: ${challenge.score - s} short of ${challenge.score}`);
   }
   for (const m of g.runMissions) lines.push(`✔ ${m.text} +${m.reward}`);
+  if (g.mode !== 'tutorial') {
+    const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
+      jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
+      storms: g.storms, snows: g.snows, daily: g.mode === 'daily', diff: g.runDiffKey || g.diffKey };
+    const fresh = trophies.check(stats.record(run), run);
+    for (const t of fresh) lines.push(`${t.icon} Trophy: ${t.name} +${t.reward}`);
+    if (fresh.length) { $('finalBank').textContent = bank.get(); buzz([20, 30, 20]); }
+  }
   $('shareLink').classList.add('hidden');
   $('overNotes').innerHTML = '';
   for (const l of lines) { const p = document.createElement('p'); p.textContent = l; $('overNotes').appendChild(p); }
@@ -429,6 +439,7 @@ function refreshMenu() {
   const d = daily.state();
   $('dailyInfo').textContent = d.rewarded ? `Today's best: ${d.best}` : `+${50} coins today`;
   renderMissions($('menuMissions'));
+  $('trophyInfo').textContent = `${Object.keys(trophies.got()).length} of ${TROPHIES.length}`;
   $('challengeBox').classList.toggle('hidden', !challenge);
   if (challenge) $('challengeText').textContent = `Beat ${challenge.score} on ${DIFFICULTY[challenge.diff].label}, on your friend's exact course.`;
   $('playBtn').textContent = challenge ? 'Play challenge' : 'Play';
@@ -442,6 +453,7 @@ function openSettings() {
   $('set_reduce').checked = settings.reduceMotion;
   $('set_vibrate').checked = settings.vibrate;
   $('set_loud').checked = !!settings.loud;
+  $('set_fps').checked = !!settings.showFps;
   $('loudRow').classList.toggle('hidden', !pwa.hasAudioMode());
   $('set_badge').checked = settings.badge !== false;
   $('badgeRow').classList.toggle('hidden', !('setAppBadge' in navigator));
@@ -504,7 +516,7 @@ function onInput(action, src) {
     if (action === 'confirm' || action === 'pause') toMenu();
   } else if (g.state === 'settings') {
     if (action === 'pause') closeSettings();
-  } else if (g.state === 'shop' || g.state === 'install') {
+  } else if (g.state === 'shop' || g.state === 'install' || g.state === 'trophies') {
     if (action === 'pause' || action === 'confirm') toMenu();
   }
 }
@@ -520,9 +532,42 @@ $('restartBtn').onclick = () => startRun();
 $('restartBtn2').onclick = () => startRun();
 $('shopBtn').onclick = openShop;
 $('shopBack').onclick = toMenu;
+$('trophyBack').onclick = toMenu;
+$('trophyBtn').onclick = () => {
+  audio.click();
+  trophies.check(stats.get(), { dist: 0, coins: 0, near: 0, smashes: 0, flow: 0, streak: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0 });   // ones earned outside a run, like owning every skin
+  const got = trophies.got();
+  const list = $('trophyList');
+  list.innerHTML = '';
+  for (const t of [...TROPHIES].sort((a, b) => !!got[b.id] - !!got[a.id])) {
+    const li = document.createElement('li');
+    li.className = got[t.id] ? 'got' : 'locked';
+    li.innerHTML = '<span class="ticon"></span><span class="tname"></span><span class="treward"></span><span class="ttext"></span>';
+    li.querySelector('.ticon').textContent = t.icon;
+    li.querySelector('.tname').textContent = t.name;
+    li.querySelector('.ttext').textContent = t.text;
+    li.querySelector('.treward').textContent = got[t.id] ? '✔' : `+${t.reward}`;
+    list.appendChild(li);
+  }
+  const s = stats.get();
+  const mins = Math.round(s.secs / 60);
+  const rows = [['Runs', s.runs], ['Total distance', (s.dist / 1000).toFixed(1) + ' km'], ['Longest run', s.bestDist + ' m'],
+    ['Coins collected', s.coins], ['Most coins in a run', s.bestCoins], ['Best coin streak', s.bestStreak], ['Best flow', '×' + s.bestFlow],
+    ['Close calls', s.near], ['Obstacles smashed', s.smashes], ['Power-ups', s.powers], ['Jumps', s.jumps], ['Slides', s.slides],
+    ['Life ring saves', s.lifeSaves], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
+  const dl = $('statList');
+  dl.innerHTML = '';
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.textContent = v;
+    dl.append(dt, dd);
+  }
+  setState('trophies', 'trophies');
+};
 $('shareBtn').onclick = shareRun;
 $('challengeCancel').onclick = () => { challenge = null; if (g.mode === 'challenge') g.mode = 'normal'; refreshMenu(); };
 $('set_vibrate').onchange = (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(30); };
+$('set_fps').onchange = (e) => { settings.showFps = e.target.checked; saveSettings(); $('fps').classList.toggle('hidden', !showFps()); };
 $('set_loud').onchange = (e) => { settings.loud = e.target.checked; saveSettings(); pwa.setAudioMode(settings.loud); };
 $('copySave').onclick = async () => {
   const code = exportSave();
@@ -580,6 +625,7 @@ const events = {
   coin(c) {
     g.coins++;
     g.combo = g.real - g.lastCoin < 0.6 ? g.combo + 1 : 1;
+    g.maxCombo = Math.max(g.maxCombo, g.combo);
     g.lastCoin = g.real;
     if (g.combo >= 5) { setText('comboN', '×' + g.combo); $('combo').classList.remove('hidden'); }
     if (g.combo % 10 === 0) addFlow();
@@ -650,6 +696,7 @@ const events = {
     if (g.lives > 0) {
       // Life ring used: clear the way, a moment of shield, keep running.
       g.lives = 0;
+      g.lifeSaves++;
       spawner.clearNear(player.z, 30);
       g.powers.shield = Math.max(g.powers.shield, 2);
       g.shake = Math.max(g.shake, 0.35);
@@ -833,7 +880,7 @@ function updateCamera(dt) {
   const st = g.state;
   if (st === 'paused') return;
   let target = RIG_CHASE, k = 10;
-  if (['menu', 'credits', 'settings', 'shop', 'install', 'loading'].includes(st)) { target = rigFront(); k = 3; }
+  if (['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'loading'].includes(st)) { target = rigFront(); k = 3; }
   else if (st === 'intro') { target = g.introT < 0.7 ? rigFront() : RIG_CHASE; k = 3.4; }
   else if (st === 'dying' || st === 'over') {
     target = camera.aspect < 0.8 ? { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 } : RIG_OVER;
@@ -901,6 +948,8 @@ function update(rawDt) {
     g.distance += step;
     g.score += step * SCORE.perMeter * mult();
     if (g.flow > 0 && (g.flowT -= dt) <= 0) endFlow();
+    g.runSecs += rawDt;
+    if (atmosphere.night > 0.85) g.nightDist += step;
     player.z = -g.distance;
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
@@ -912,6 +961,8 @@ function update(rawDt) {
     if (g.state === 'playing') {
       const w = spawner.weatherAt(g.distance);
       if (w !== g.weather) {
+        if (!w && g.weather === 'rain') g.storms++;      // came out the far side of the weather
+        if (!w && g.weather === 'snow') g.snows++;
         g.weather = w;
         weather.set(w);
         if (w === 'rain') toast('🌧 Rain! Lightning strikes glowing lanes', 2.4);
@@ -964,7 +1015,7 @@ function update(rawDt) {
     g.overT += rawDt;
     player.root.rotation.x *= Math.exp(-rawDt * 5);                         // gets back up
     player.update(rawDt, 0, g.isBest && g.overT > 1.2 ? 'celebrate' : 'dizzy', g.powers, g.real);
-  } else if (['menu', 'credits', 'settings', 'shop', 'install'].includes(g.state)) {
+  } else if (['menu', 'credits', 'settings', 'shop', 'install', 'trophies'].includes(g.state)) {
     player.update(rawDt, 0, 'idle', g.powers, g.real);
   }
   particles.update(dt);
@@ -988,7 +1039,9 @@ function update(rawDt) {
 
 // ---------- loop ----------
 let last = performance.now(), frames = 0, fpsT = 0;
-if (DEBUG) $('fps').classList.remove('hidden');
+const showFps = () => DEBUG || !!settings.showFps;
+$('fps').classList.toggle('hidden', !showFps());
+let fpsLast = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   watchFps(now - last);
@@ -998,10 +1051,15 @@ function frame(now) {
   if (player && g.state !== 'paused' && !(DEBUG && window.__buoy.freeze)) update(dt);
   audio.tick();
   drawFrame();
-  if (DEBUG) {
-    frames++; fpsT += dt;
-    if (fpsT >= 0.5) { $('fps').textContent = Math.round(frames / fpsT) + ' fps'; frames = 0; fpsT = 0; }
+  if (showFps()) {
+    frames++; fpsT += (now - fpsLast) / 1000;
+    if (fpsT >= 0.5) {
+      const r = renderer.getPixelRatio(), q = Q();
+      $('fps').textContent = `${Math.round(frames / fpsT)} fps · ${r}x${q.low ? ' lite' : ''}${settings.graphics === 'auto' ? ' · step ' + autoLevel : ''}`;
+      frames = 0; fpsT = 0;
+    }
   }
+  fpsLast = now;
 }
 
 // ?debug exposes hooks for testing.
@@ -1141,7 +1199,7 @@ function offerUpdate(sw) {
   showUpdate();
 }
 function showUpdate() {
-  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install'].includes(g.state);
+  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies'].includes(g.state);
   $('updateBar').classList.toggle('hidden', !(waitingSW && calm));
 }
 $('updateBtn').onclick = () => {

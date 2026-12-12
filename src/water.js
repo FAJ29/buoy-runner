@@ -99,8 +99,7 @@ void main() {
   float foamN = r1.b;
   #else
   vec3 r2 = texture2D(tRipple, p * 0.23 + vec2(-uTime * 0.034, uTime * 0.027)).rgb;
-  vec3 r3 = texture2D(tRipple, p * 0.021 + vec2(uTime * 0.004, -uTime * 0.006)).rgb;
-  vec2 rip = (r1.rg - 0.5) * 1.6 + (r2.rg - 0.5) * 1.1 + (r3.rg - 0.5) * 0.8;
+  vec2 rip = (r1.rg - 0.5) * 1.8 + (r2.rg - 0.5) * 1.2;
   float foamN = r1.b * 0.6 + r2.b * 0.4;
   #endif
   float far = clamp(vDepth / 120.0, 0.0, 1.0);          // ripples flatten toward the horizon

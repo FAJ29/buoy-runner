@@ -57,17 +57,11 @@ void main() {
 const SKY_FRAG = /* glsl */`
 uniform vec3 uZenith, uHorizon, uSunColor, uSunDir, uCloudLit, uCloudShade;
 uniform float uTime, uStars, uCloud, uDisc, uFlash;
+uniform sampler2D tNoise;
 varying vec3 vDir;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float fbm(vec2 p) {
-  float a = 0.5, s = 0.0;
-  for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
-  return s;
-}
+// Cloud shapes come from a small ready-made noise texture (blue channel): two reads per pixel.
+float clouds(vec2 p) { return texture2D(tNoise, p * 0.131).b * 0.68 + texture2D(tNoise, p * 0.37 + 0.37).b * 0.32; }
 void main() {
   vec3 d = normalize(vDir);
   float h = max(d.y, 0.0);
@@ -89,9 +83,9 @@ void main() {
   }
   if (d.y > 0.0) {
     vec2 cp = d.xz / (d.y + 0.12) * 1.35 + vec2(uTime * 0.012, uTime * 0.004);
-    float n = fbm(cp);
-    float cover = smoothstep(1.0 - uCloud * 0.72, 1.0 - uCloud * 0.72 + 0.28, n + 0.18);
-    float lit = smoothstep(0.35, 0.9, fbm(cp + uSunDir.xz * 0.12 + 3.0));
+    float n = clouds(cp);
+    float cover = smoothstep(1.0 - uCloud * 0.72, 1.0 - uCloud * 0.72 + 0.28, n + 0.2);
+    float lit = smoothstep(0.3, 0.75, texture2D(tNoise, (cp + uSunDir.xz * 0.5) * 0.131 + 0.5).b);
     vec3 cc = mix(uCloudShade, uCloudLit, lit) + uSunColor * pow(sd, 6.0) * 0.25 * uDisc;
     col = mix(col, cc, cover * smoothstep(0.0, 0.12, d.y) * 0.92);
   }
@@ -120,7 +114,7 @@ export class Atmosphere {
         uniforms: {
           uZenith: { value: this.now.zen }, uHorizon: { value: this.fog }, uSunColor: { value: new THREE.Color() },
           uSunDir: { value: this.now.dir }, uCloudLit: { value: this.now.cloudLit }, uCloudShade: { value: this.now.cloudShade },
-          uTime: { value: 0 }, uStars: { value: 0 }, uCloud: { value: CLEAR.cloud }, uDisc: { value: 1 }, uFlash: { value: 0 },
+          tNoise: { value: water.uniforms.tRipple.value }, uTime: { value: 0 }, uStars: { value: 0 }, uCloud: { value: CLEAR.cloud }, uDisc: { value: 1 }, uFlash: { value: 0 },
         },
       }),
     );
