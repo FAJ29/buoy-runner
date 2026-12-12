@@ -35,7 +35,7 @@ export class Player {
     this.roller.add(this.model);
     scene.add(this.root);
     this.model.traverse((o) => {
-      if (o.isMesh) o.castShadow = quality.shadows && !o.material.transparent;
+      if (o.isMesh) o.castShadow = !o.material.transparent;
     });
 
     this.skins = {};

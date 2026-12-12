@@ -251,7 +251,7 @@ export class Spawner {
 
     this.coinCap = 240;
     const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.08, 18).rotateX(Math.PI / 2);
-    const coinMat = new THREE.MeshStandardMaterial({ color: '#ffc928', emissive: '#7a5200', metalness: 0.5, roughness: 0.35 });
+    const coinMat = this.coinMat = new THREE.MeshStandardMaterial({ color: '#ffc928', emissive: '#7a5200', metalness: 0.5, roughness: 0.35 });
     this.coinMesh = new THREE.InstancedMesh(coinGeo, coinMat, this.coinCap);
     this.coinMesh.frustumCulled = false;
     this.coinMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -330,7 +330,7 @@ export class Spawner {
       } else {
         mesh = new THREE.Mesh(this.geos[type], vcMaterial);
       }
-      mesh.traverse((m) => { if (m.isMesh) m.castShadow = this.quality.shadows && type !== 'gap'; });
+      mesh.traverse((m) => { if (m.isMesh) m.castShadow = type !== 'gap'; });
       bendObject(mesh);
       this.scene.add(mesh);
       o.mesh = mesh;

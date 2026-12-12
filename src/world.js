@@ -6,8 +6,7 @@ import { box, longBox, cyl, cone, merged, vcMaterial } from './geo.js';
 
 const TILE = 24;
 const TILES = 8;
-const SKY = 0x9fd8f2;
-const WATER_Y = -0.7;
+import { WATER_Y } from './water.js';
 
 function tileGeometry() {
   const p = [];
@@ -34,62 +33,40 @@ function buoyGeometry() {
   ]);
 }
 
-function waterTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#2b8fb8';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 90; i++) {
-    g.strokeStyle = `rgba(255,255,255,${0.08 + Math.random() * 0.18})`;
-    g.lineWidth = 1 + Math.random() * 2;
-    const x = Math.random() * 256, y = Math.random() * 256, w = 10 + Math.random() * 30;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.quadraticCurveTo(x + w / 2, y - 4, x + w, y);
-    g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(30, 30);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+function lampGeometry() {
+  const p = [];
+  for (const s of [-1, 1]) for (let z = 0; z < TILE; z += 6) p.push(new THREE.SphereGeometry(0.12, 8, 6).translate(s * 3.6, 0.99, -z - 1));
+  return merged(p.map((g) => { g.deleteAttribute('uv'); return g; }));
 }
 
 export class World {
   constructor(scene, quality) {
     this.scene = scene;
-    scene.background = new THREE.Color(SKY);
-    scene.fog = new THREE.Fog(SKY, 55, 150);
-
     this.hemi = new THREE.HemisphereLight(0xe8f6ff, 0x3a7f99, 2.2);
     scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff3dd, 2.4);
-    this.sun.position.set(-5, 12, 4);
+    this.sunDir = new THREE.Vector3(-5, 12, 4).normalize();
     scene.add(this.sun, this.sun.target);
-    if (quality.shadows) {
-      this.sun.castShadow = true;
-      this.sun.shadow.mapSize.set(1024, 1024);
-      const c = this.sun.shadow.camera;
-      c.left = -9; c.right = 9; c.top = 14; c.bottom = -8; c.near = 1; c.far = 40;
-      this.sun.shadow.bias = -0.0015;
-    }
+    const c = this.sun.shadow.camera;
+    c.left = -10; c.right = 10; c.top = 15; c.bottom = -9; c.near = 1; c.far = 60;
+    this.sun.shadow.bias = -0.0012;
+    this.sun.shadow.normalBias = 0.02;
+    this.setShadows(quality.shadowSize || 0);
 
-    this.waterTex = waterTexture();
-    this.water = new THREE.Mesh(
-      new THREE.PlaneGeometry(300, 300, 6, 60), // subdivided so it can bend
-      new THREE.MeshLambertMaterial({ map: this.waterTex }),
-    );
-    this.water.rotation.x = -Math.PI / 2;
-    this.water.position.y = WATER_Y;
-    scene.add(this.water);
+    // Lamps on the rail posts: plain caps by day, glowing at night.
+    this.lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.lampBase = new THREE.Color(0xffd98a);
+    const lg = lampGeometry();
 
     const tg = tileGeometry();
     this.tiles = [];
     for (let i = 0; i < TILES; i++) {
       const m = new THREE.Mesh(tg, vcMaterial);
-      m.receiveShadow = quality.shadows;
+      m.receiveShadow = true;
       m.frustumCulled = false; // bent tiles can leave their unbent bounds
+      const lamps = new THREE.Mesh(lg, this.lampMat);
+      lamps.frustumCulled = false;
+      m.add(lamps);
       scene.add(m);
       this.tiles.push(m);
     }
@@ -112,6 +89,21 @@ export class World {
     this.reset(0);
   }
 
+  // size 0 turns shadows off; otherwise the shadow map is size x size.
+  setShadows(size) {
+    const on = size > 0;
+    this.sun.castShadow = on;
+    if (on && this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+  }
+
+  setNight(n) {
+    this.lampMat.color.copy(this.lampBase).multiplyScalar(0.85 + n * 5.5);
+  }
+
   reset(z) {
     this.tiles.forEach((t, i) => { t.position.z = z + TILE - i * TILE; });
     this.buoyData.forEach((b, i) => this._placeBuoy(b, z + 20 - i * 10));
@@ -127,10 +119,6 @@ export class World {
     for (const tile of this.tiles) {
       if (tile.position.z - TILE > playerZ + 12) tile.position.z -= TILE * TILES;
     }
-    this.water.position.set(0, WATER_Y, playerZ - 100);
-    // Keep the ripples fixed in the world while the plane follows the player.
-    this.waterTex.offset.set(t * 0.01, -this.water.position.z / 10 + t * 0.02);
-
     for (let i = 0; i < this.buoyCount; i++) {
       const b = this.buoyData[i];
       if (b.z > playerZ + 15) this._placeBuoy(b, b.z - 10 * this.buoyCount);
@@ -141,7 +129,7 @@ export class World {
     }
     this.buoys.instanceMatrix.needsUpdate = true;
 
-    this.sun.position.set(-5, 12, playerZ + 4);
-    this.sun.target.position.set(0, 0, playerZ - 3);
+    this.sun.target.position.set(0, 0, playerZ - 4);
+    this.sun.position.copy(this.sunDir).multiplyScalar(30).add(this.sun.target.position);
   }
 }

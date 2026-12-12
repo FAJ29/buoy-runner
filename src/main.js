@@ -11,6 +11,9 @@ import { Particles } from './fx.js';
 import { Weather } from './weather.js';
 import * as pwa from './pwa.js';
 import { bendObject, updateBend } from './bend.js';
+import { Post } from './post.js';
+import { Water } from './water.js';
+import { Atmosphere, clockTod } from './atmosphere.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed } from './meta.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,6 +33,8 @@ let challenge = null;
   }
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const DAY_LENGTH = 2600;
+const TOD_FIXED = params.has('tod') ? Number(params.get('tod')) : null;   // ?tod=0.6 pins the time of day (testing)
 
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
@@ -47,51 +52,78 @@ const settings = Object.assign(
 );
 const saveSettings = () => store.set(STORE.settings, JSON.stringify(settings));
 
-// ---------- renderer ----------
-const mobile = matchMedia('(pointer: coarse)').matches;
-const quality = { shadows: !mobile && !params.has('noshadows') };
+// ---------- renderer and picture quality ----------
+// Graphics setting: 'auto' starts at the maximum and steps down a ladder if a run drops below
+// about 50 fps; 'sharp' is the maximum, locked; 'battery' is the plain renderer at low resolution.
+// Each ladder rung: screen pixel ratio cap, shadow map size (0 = off), bloom, and "low" (plain
+// renderer, simple sky and water).
 if (!['auto', 'sharp', 'battery'].includes(settings.graphics)) settings.graphics = 'auto';
+const LADDER = [
+  { ratio: 3, shadow: 2048, bloom: true },
+  { ratio: 2.5, shadow: 2048, bloom: true },
+  { ratio: 2, shadow: 2048, bloom: true },
+  { ratio: 2, shadow: 1024, bloom: true },
+  { ratio: 1.5, shadow: 1024, bloom: true },
+  { ratio: 1.5, shadow: 0, bloom: true },
+  { ratio: 1.25, shadow: 0, bloom: false },
+  { ratio: 1.5, shadow: 0, bloom: false, low: true },
+  { ratio: 1, shadow: 0, bloom: false, low: true },
+];
+const BATTERY = LADDER[7];
+// Auto remembers the rung a phone needed, and each launch tries one rung better again.
+let autoLevel = clamp((Number(settings.autoLevel) || 0) - 1, 0, LADDER.length - 1);
+const Q = () => (settings.graphics === 'sharp' ? LADDER[0] : settings.graphics === 'battery' ? BATTERY : LADDER[autoLevel]);
+const quality = { shadowSize: params.has('noshadows') ? 0 : Q().shadow };
 const canvas = $('game');
-// Antialiasing is fixed when the WebGL context is made, so a change to or from Battery saver needs a reload.
-const aaAtStart = settings.graphics !== 'battery';
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: aaAtStart, powerPreference: 'high-performance' });
+// Edge smoothing happens in the post-processing buffer, so the canvas itself needs none.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.NeutralToneMapping;     // used by the plain renderer; post.js does its own
+const post = new Post(renderer);
 
-// Render resolution. Phones have pixel ratios near 3; the old fixed cap of 1.5 drew them at half
-// sharpness. Sharp = the screen's full ratio (max 3), Battery saver = 1.5, Auto starts at 2 and
-// steps down by itself if a run drops below about 50 fps.
-const MAX_RATIO = { sharp: 3, auto: 2, battery: 1.5 };
-const AUTO_MIN = 1;
-let autoRatio = Infinity;   // Auto mode's current ceiling, lowered by the fps watchdog
-function targetRatio() {
-  const cap = settings.graphics === 'auto' ? Math.min(MAX_RATIO.auto, autoRatio) : MAX_RATIO[settings.graphics];
-  return Math.min(window.devicePixelRatio || 1, cap);
-}
-function applyRatio() {
-  const r = targetRatio();
-  if (renderer.getPixelRatio() !== r) {
-    renderer.setPixelRatio(r);
-    const [w, h] = viewSize();
-    renderer.setSize(w, h, false);
+const targetRatio = () => Math.min(window.devicePixelRatio || 1, Q().ratio);
+function applyQuality() {
+  const q = Q();
+  if (renderer.getPixelRatio() !== targetRatio()) renderer.setPixelRatio(targetRatio());
+  const [w, h] = viewSize();
+  renderer.setSize(w, h, false);
+  if (q.low) post.dispose();
+  else {
+    const r = renderer.getPixelRatio();
+    post.setSize(w * r, h * r, r > 2.25 ? 2 : 4);
+    post.bloom = q.bloom;
   }
+  world.setShadows(params.has('noshadows') ? 0 : q.shadow);
+  water.setLow(!!q.low);
+  atmosphere.setLow(!!q.low);
 }
-applyRatio();
+function drawFrame(cam = camera) {
+  if (Q().low) renderer.render(scene, cam); else post.render(scene, cam);
+}
 
-// Auto mode watchdog: average fps over 2 s windows of play; below 50, lower the ratio by 0.25.
-const watch = { t: 0, frames: 0 };
+// Auto mode watchdog: average fps over 2 s windows of play; two slow windows in a row step down a rung.
+const watch = { t: 0, frames: 0, bad: 0, grace: 0 };
 function watchFps(rawMs) {
   if (settings.graphics !== 'auto' || g.state !== 'playing' || rawMs > 250) { watch.t = 0; watch.frames = 0; return; }
+  if (watch.grace > 0) { watch.grace -= rawMs; return; }
   watch.t += rawMs; watch.frames++;
   if (watch.t < 2000) return;
   const fps = 1000 * watch.frames / watch.t;
   watch.t = 0; watch.frames = 0;
-  const cur = targetRatio();
-  if (fps < 50 && cur > AUTO_MIN) {
-    autoRatio = Math.max(AUTO_MIN, cur - 0.25);
-    applyRatio();
-    if (DEBUG) console.log(`[buoy] auto graphics: ${fps.toFixed(0)} fps, ratio now ${renderer.getPixelRatio()}`);
+  watch.bad = fps < 50 ? watch.bad + 1 : 0;
+  if (watch.bad >= 2 && autoLevel < LADDER.length - 1) {
+    watch.bad = 0;
+    watch.grace = 1500;                    // let the change settle before measuring again
+    // Skip rungs that would look the same on this screen (a ratio cap above what the screen has).
+    const sig = (q) => [Math.min(window.devicePixelRatio || 1, q.ratio), q.shadow, q.bloom, !!q.low].join();
+    const before = sig(LADDER[autoLevel]);
+    do autoLevel++; while (autoLevel < LADDER.length - 1 && sig(LADDER[autoLevel]) === before);
+    settings.autoLevel = autoLevel;
+    saveSettings();
+    applyQuality();
+    if (DEBUG) console.log(`[buoy] auto graphics: ${fps.toFixed(0)} fps, now rung ${autoLevel}`, LADDER[autoLevel]);
   }
 }
-renderer.shadowMap.enabled = quality.shadows;
+renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
@@ -112,22 +144,23 @@ function viewSize() {
 }
 function resize() {
   const [w, h] = viewSize();
-  if (renderer.getPixelRatio() !== targetRatio()) renderer.setPixelRatio(targetRatio());
-  renderer.setSize(w, h, false);
+  applyQuality();
   camera.aspect = w / h;
   camera.userData.baseFov = camera.aspect < 0.8 ? 78 : 60;  // keep all lanes in view in portrait
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
-resize();
-
 const audio = new GameAudio(settings);
 const particles = new Particles(scene);
 const trail = new Particles(scene, 48);
 const world = new World(scene, quality);
-const spawner = new Spawner(scene, quality, particles);
+const water = new Water(scene);
+const atmosphere = new Atmosphere(scene, world, water);
 const weather = new Weather(scene, camera, world);
+atmosphere.update(TOD_FIXED ?? clockTod(), weather, 0);
+resize();
+const spawner = new Spawner(scene, quality, particles);
 let player = null;
 
 // ---------- game state ----------
@@ -190,6 +223,7 @@ function newRun() {
   trail.clear();
   weather.set(null, true);
   g.weather = null;
+  g.todStart = TOD_FIXED ?? clockTod();
   hud(true);
 }
 
@@ -418,15 +452,12 @@ $('set_muted').onchange = (e) => { settings.muted = e.target.checked; audio.appl
 $('set_reduce').onchange = (e) => { settings.reduceMotion = e.target.checked; saveSettings(); };
 $('set_graphics').onchange = (e) => {
   settings.graphics = e.target.value;
-  autoRatio = Infinity;
+  autoLevel = 0;
+  settings.autoLevel = 0;
   saveSettings();
-  applyRatio();
-  graphicsNote();
+  applyQuality();
 };
-function graphicsNote() {
-  const reload = (settings.graphics !== 'battery') !== aaAtStart;
-  $('graphicsNote').textContent = reload ? 'Restart the game to switch edge smoothing.' : '';
-}
+function graphicsNote() { $('graphicsNote').textContent = ''; }
 function updateMute() {
   $('muteBtn').textContent = settings.muted ? '🔇' : '🔊';
   $('muteBtn').setAttribute('aria-label', settings.muted ? 'Unmute' : 'Mute');
@@ -881,7 +912,15 @@ function update(rawDt) {
   particles.update(dt);
   trail.update(dt);
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
+  // One full day passes every DAY_LENGTH metres of a run.
+  atmosphere.update(g.todStart + g.distance / DAY_LENGTH, weather, g.real);
+  spawner.coinMat.emissiveIntensity = 1 + atmosphere.night * 1.6;
   world.update(dt, player.z, g.t);
+  water.update(player.z, g.real);
+  // Picture effects: streaks during a speed boost, a white flash with lightning.
+  const pu = post.u;
+  pu.uRadial.value += ((g.powers.speed > 0 && g.state === 'playing' && !settings.reduceMotion ? 1 : 0) - pu.uRadial.value) * Math.min(1, rawDt * 6);
+  pu.uFlash.value = weather.flash * 0.25;
   updateBend(g.distance, player.z, settings.reduceMotion ? 0.35 : 1);
   updateCamera(rawDt);
 }
@@ -897,7 +936,7 @@ function frame(now) {
   last = now;
   if (player && g.state !== 'paused' && !(DEBUG && window.__buoy.freeze)) update(dt);
   audio.tick();
-  renderer.render(scene, camera);
+  drawFrame();
   if (DEBUG) {
     frames++; fpsT += dt;
     if (fpsT >= 0.5) { $('fps').textContent = Math.round(frames / fpsT) + ' fps'; frames = 0; fpsT = 0; }
@@ -906,7 +945,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera,
+  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
@@ -981,7 +1020,8 @@ $('cardBtn').onclick = async () => {
   const blob = await pwa.scoreCard(renderer.domElement, () => {
     renderer.setPixelRatio(1);
     renderer.setSize(960, 760, false);
-    renderer.render(scene, cardCam);
+    if (!Q().low) post.setSize(960, 760, 4);
+    drawFrame(cardCam);
   }, info);
   renderer.setPixelRatio(ratio);
   resize();

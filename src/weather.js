@@ -1,11 +1,5 @@
-// Rain and snow: falling particles around the camera, plus a sky, fog and light change.
+// Rain and snow: falling particles around the camera. The sky, fog and light change is in atmosphere.js.
 import * as THREE from 'three';
-
-const LOOK = {
-  clear: { sky: new THREE.Color(0x9fd8f2), near: 55, far: 150, light: 1 },
-  rain: { sky: new THREE.Color(0x6f8796), near: 35, far: 115, light: 0.62 },
-  snow: { sky: new THREE.Color(0xdbe5ee), near: 30, far: 105, light: 0.9 },
-};
 
 const RAIN_N = 260, SNOW_N = 320;
 const BOX = { x: 9, y: 7, z0: -2, z1: -24 };   // camera space: in front of the lens
@@ -18,8 +12,6 @@ export class Weather {
     this.type = null;
     this.amount = { rain: 0, snow: 0 };
     this.flash = 0;
-    this.baseHemi = world.hemi ? world.hemi.intensity : 0;
-    this.baseSun = world.sun ? world.sun.intensity : 0;
     if (!camera.parent) scene.add(camera);   // the particles ride along with the camera
 
     const rp = new Float32Array(RAIN_N * 6);
@@ -51,17 +43,7 @@ export class Weather {
     for (const w of ['rain', 'snow']) this.amount[w] += ((this.type === w ? 1 : 0) - this.amount[w]) * k;
     const ar = this.amount.rain, as = this.amount.snow;
 
-    // Sky, fog and light: blend clear toward the active weather.
-    const c = this._c.copy(LOOK.clear.sky).lerp(LOOK.rain.sky, ar).lerp(LOOK.snow.sky, as);
     this.flash = Math.max(0, this.flash - dt * 3);
-    if (this.flash > 0) c.lerp(new THREE.Color(0xf4f6ff), this.flash * 0.8);
-    this.scene.background.copy(c);
-    this.scene.fog.color.copy(c);
-    this.scene.fog.near = LOOK.clear.near + (LOOK.rain.near - LOOK.clear.near) * ar + (LOOK.snow.near - LOOK.clear.near) * as;
-    this.scene.fog.far = LOOK.clear.far + (LOOK.rain.far - LOOK.clear.far) * ar + (LOOK.snow.far - LOOK.clear.far) * as;
-    const light = 1 + (LOOK.rain.light - 1) * ar + (LOOK.snow.light - 1) * as + this.flash * 0.6;
-    if (this.world.sun) this.world.sun.intensity = this.baseSun * light;
-    if (this.world.hemi) this.world.hemi.intensity = this.baseHemi * light;
 
     this.rain.visible = ar > 0.02;
     if (this.rain.visible) {
