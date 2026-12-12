@@ -1,0 +1,21 @@
+# Supabase pauses a free project after 7 days without requests. This reads the leaderboard once a
+# day so it never goes to sleep. The key below is the public (publishable) key, the same one the
+# game itself uses.
+name: Leaderboard keep-alive
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the top of the Medium board
+        run: |
+          curl --fail --silent --show-error --max-time 30 \
+            -X POST 'https://dsekecpydagxxrqteseg.supabase.co/rest/v1/rpc/br_top' \
+            -H 'Content-Type: application/json' \
+            -H 'apikey: sb_publishable_qhoodKPbvCHnV1hf6nUQpQ_OYiVQY7T' \
+            -H 'Authorization: Bearer sb_publishable_qhoodKPbvCHnV1hf6nUQpQ_OYiVQY7T' \
+            -d '{"p_kind":"all","p_key":"medium","p_limit":1}'
