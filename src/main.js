@@ -1,7 +1,7 @@
 // Buoy Runner: game state, main loop, camera, sound hooks and HUD.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, speedAt } from './config.js';
+import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, speedAt, APP_VERSION } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
 import { Spawner, stageAt } from './spawner.js';
@@ -385,6 +385,7 @@ function openSettings() {
   $('set_badge').checked = settings.badge !== false;
   $('badgeRow').classList.toggle('hidden', !('setAppBadge' in navigator));
   $('saveMsg').textContent = '';
+  showVersion();
   $('set_graphics').value = settings.graphics;
   graphicsNote();
   setState('settings', 'settings');
@@ -982,6 +983,21 @@ if (startParam) {
 function runShortcut() {
   const m = { play: 'normal', daily: 'daily', tutorial: 'tutorial' }[startParam];
   if (m && g.state === 'menu') startRun(m);
+}
+
+// Version line in Settings: the code that is running, and the offline copy the service worker holds.
+function showVersion() {
+  $('versionLine').textContent = `Version ${APP_VERSION}`;
+  const sw = navigator.serviceWorker?.controller;
+  if (!sw) return;
+  const onMsg = (e) => {
+    if (e.data?.type !== 'version') return;
+    navigator.serviceWorker.removeEventListener('message', onMsg);
+    const v = String(e.data.version).replace('buoy-runner-', '');
+    $('versionLine').textContent = `Version ${APP_VERSION} · offline copy ${v}`;
+  };
+  navigator.serviceWorker.addEventListener('message', onMsg);
+  sw.postMessage('version');
 }
 
 // ---------- updates ----------

@@ -1,6 +1,6 @@
 // Buoy Runner service worker: precaches the game so it runs offline.
 // Bump VERSION whenever any precached file changes, or players keep the old copy.
-const VERSION = 'buoy-runner-v13';
+const VERSION = 'buoy-runner-v14';
 
 const PRECACHE = [
   './',
@@ -40,7 +40,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
       // Normal HTTP caching, so files the page has just loaded are not downloaded twice.
-      .then((cache) => cache.addAll(PRECACHE))
+      // cache: 'reload' skips the browser's HTTP cache. Without it, a file the browser fetched in
+      // the last 10 minutes (GitHub Pages caches for 600 s) could be stored here in its OLD version.
+      .then((cache) => cache.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' }))))
       // Copies from v10 or older have no "Update now" button, so for them switch over straight away.
       .then(() => caches.keys())
       .then((keys) => {
@@ -54,6 +56,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'skipWaiting') self.skipWaiting();
+  if (event.data === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
   // The page reports which day's Daily Run was played; kept for the background badge check.
   if (event.data && event.data.type === 'daily') {
     event.waitUntil(caches.open('buoyrunner-state').then((c) =>

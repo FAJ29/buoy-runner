@@ -1,6 +1,9 @@
 // Tuning values for Buoy Runner. Units are metres and seconds.
 // The player runs toward -Z; lane 0 is on the left of the screen.
 
+// Shown in Settings. Keep in step with VERSION in sw.js.
+export const APP_VERSION = 'v14';
+
 export const LANES = [-2.2, 0, 2.2];
 
 export const SKINS = ['Engineer', 'Racer', 'Astronaut', 'Explorer'];
