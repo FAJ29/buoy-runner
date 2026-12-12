@@ -98,6 +98,9 @@ button:focus-visible { outline: 3px solid #19b7d6; outline-offset: 2px; }
 .settings { display: grid; grid-template-columns: auto 1fr; gap: 12px 14px; align-items: center; text-align: left; margin-top: 12px; }
 .settings label { font-weight: 600; }
 .settings input[type=range] { width: 100%; accent-color: #ff6a00; touch-action: pan-x; }
+.settings select { font: inherit; padding: 6px 8px; border-radius: 10px; border: 2px solid #d5dbe6; background: #fff; color: inherit; }
+.settings .note { grid-column: 1 / -1; margin: -4px 0 0; font-size: 0.85em; color: #c24e00; min-height: 0; }
+.settings .note:empty { display: none; }
 .settings .check { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; font-weight: 600; }
 .settings .check input { width: 22px; height: 22px; accent-color: #ff6a00; flex: none; }
 /* Game over sits to one side so the camera can show the bot's face. */

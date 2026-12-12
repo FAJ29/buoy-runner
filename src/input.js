@@ -23,7 +23,7 @@ export function bindInput(handlers) {
   let sx = 0, sy = 0, active = false;
   const MIN = 28;
   window.addEventListener('touchstart', (e) => {
-    if (e.target.closest('button, a, input, label')) { active = false; return; }
+    if (e.target.closest('button, a, input, select, label')) { active = false; return; }
     const t = e.changedTouches[0];
     sx = t.clientX; sy = t.clientY; active = true;
   }, { passive: true });

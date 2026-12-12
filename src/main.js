@@ -26,7 +26,7 @@ if (store.get(STORE.best) && !store.get(STORE.best + '.medium')) store.set(STORE
 let savedSettings = {};
 try { savedSettings = JSON.parse(store.get(STORE.settings, '{}')) || {}; } catch { /* ignore a damaged entry */ }
 const settings = Object.assign(
-  { master: 0.8, music: 0.5, sfx: 0.8, muted: false, reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches },
+  { master: 0.8, music: 0.5, sfx: 0.8, muted: false, graphics: 'auto', reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches },
   savedSettings,
 );
 const saveSettings = () => store.set(STORE.settings, JSON.stringify(settings));
@@ -34,9 +34,46 @@ const saveSettings = () => store.set(STORE.settings, JSON.stringify(settings));
 // ---------- renderer ----------
 const mobile = matchMedia('(pointer: coarse)').matches;
 const quality = { shadows: !mobile && !params.has('noshadows') };
+if (!['auto', 'sharp', 'battery'].includes(settings.graphics)) settings.graphics = 'auto';
 const canvas = $('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.5 : 2));
+// Antialiasing is fixed when the WebGL context is made, so a change to or from Battery saver needs a reload.
+const aaAtStart = settings.graphics !== 'battery';
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: aaAtStart, powerPreference: 'high-performance' });
+
+// Render resolution. Phones have pixel ratios near 3; the old fixed cap of 1.5 drew them at half
+// sharpness. Sharp = the screen's full ratio (max 3), Battery saver = 1.5, Auto starts at 2 and
+// steps down by itself if a run drops below about 50 fps.
+const MAX_RATIO = { sharp: 3, auto: 2, battery: 1.5 };
+const AUTO_MIN = 1;
+let autoRatio = Infinity;   // Auto mode's current ceiling, lowered by the fps watchdog
+function targetRatio() {
+  const cap = settings.graphics === 'auto' ? Math.min(MAX_RATIO.auto, autoRatio) : MAX_RATIO[settings.graphics];
+  return Math.min(window.devicePixelRatio || 1, cap);
+}
+function applyRatio() {
+  const r = targetRatio();
+  if (renderer.getPixelRatio() !== r) {
+    renderer.setPixelRatio(r);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+  }
+}
+applyRatio();
+
+// Auto mode watchdog: average fps over 2 s windows of play; below 50, lower the ratio by 0.25.
+const watch = { t: 0, frames: 0 };
+function watchFps(rawMs) {
+  if (settings.graphics !== 'auto' || g.state !== 'playing' || rawMs > 250) { watch.t = 0; watch.frames = 0; return; }
+  watch.t += rawMs; watch.frames++;
+  if (watch.t < 2000) return;
+  const fps = 1000 * watch.frames / watch.t;
+  watch.t = 0; watch.frames = 0;
+  const cur = targetRatio();
+  if (fps < 50 && cur > AUTO_MIN) {
+    autoRatio = Math.max(AUTO_MIN, cur - 0.25);
+    applyRatio();
+    if (DEBUG) console.log(`[buoy] auto graphics: ${fps.toFixed(0)} fps, ratio now ${renderer.getPixelRatio()}`);
+  }
+}
 renderer.shadowMap.enabled = quality.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -44,6 +81,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 220);
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
+  if (renderer.getPixelRatio() !== targetRatio()) renderer.setPixelRatio(targetRatio());
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.userData.baseFov = camera.aspect < 0.8 ? 78 : 60;  // keep all lanes in view in portrait
@@ -241,6 +279,8 @@ function openSettings() {
   for (const k of ['master', 'music', 'sfx']) $('set_' + k).value = Math.round(settings[k] * 100);
   $('set_muted').checked = settings.muted;
   $('set_reduce').checked = settings.reduceMotion;
+  $('set_graphics').value = settings.graphics;
+  graphicsNote();
   setState('settings', 'settings');
 }
 function closeSettings() {
@@ -253,6 +293,17 @@ for (const k of ['master', 'music', 'sfx']) {
 $('set_sfx').onchange = () => audio.coin(performance.now() / 1000);   // sample of the new level
 $('set_muted').onchange = (e) => { settings.muted = e.target.checked; audio.applyLevels(); saveSettings(); updateMute(); };
 $('set_reduce').onchange = (e) => { settings.reduceMotion = e.target.checked; saveSettings(); };
+$('set_graphics').onchange = (e) => {
+  settings.graphics = e.target.value;
+  autoRatio = Infinity;
+  saveSettings();
+  applyRatio();
+  graphicsNote();
+};
+function graphicsNote() {
+  const reload = (settings.graphics !== 'battery') !== aaAtStart;
+  $('graphicsNote').textContent = reload ? 'Restart the game to switch edge smoothing.' : '';
+}
 function updateMute() {
   $('muteBtn').textContent = settings.muted ? '🔇' : '🔊';
   $('muteBtn').setAttribute('aria-label', settings.muted ? 'Unmute' : 'Mute');
@@ -486,6 +537,7 @@ let last = performance.now(), frames = 0, fpsT = 0;
 if (DEBUG) $('fps').classList.remove('hidden');
 function frame(now) {
   requestAnimationFrame(frame);
+  watchFps(now - last);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (player && g.state !== 'paused' && !(DEBUG && window.__buoy.freeze)) update(dt);
@@ -500,7 +552,7 @@ function frame(now) {
 // ?debug exposes hooks for testing.
 if (DEBUG) {
   window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera,
-    step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
+    get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events };
 }
 

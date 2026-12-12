@@ -101,6 +101,12 @@
         <label for="set_master">Volume</label><input id="set_master" type="range" min="0" max="100">
         <label for="set_music">Music</label><input id="set_music" type="range" min="0" max="100">
         <label for="set_sfx">Sound effects</label><input id="set_sfx" type="range" min="0" max="100">
+        <label for="set_graphics">Graphics</label><select id="set_graphics">
+          <option value="auto">Auto (sharp, drops if slow)</option>
+          <option value="sharp">Sharpest</option>
+          <option value="battery">Battery saver</option>
+        </select>
+        <p id="graphicsNote" class="note"></p>
         <label class="check"><input id="set_muted" type="checkbox"> Mute all sound</label>
         <label class="check"><input id="set_reduce" type="checkbox"> Reduce motion (no camera swoops, gentler track bends)</label>
       </div>
