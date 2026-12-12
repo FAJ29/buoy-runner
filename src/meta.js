@@ -41,21 +41,22 @@ export const bank = {
 export const SHOP = {
   beacon: [
     { id: 'red', name: 'Red', price: 0, color: '#ff2a1a' },
-    { id: 'green', name: 'Green', price: 100, color: '#2bff6a' },
-    { id: 'cyan', name: 'Cyan', price: 150, color: '#1ee8ff' },
-    { id: 'purple', name: 'Purple', price: 200, color: '#b04bff' },
-    { id: 'gold', name: 'Gold', price: 400, color: '#ffd21a' },
+    { id: 'green', name: 'Green', price: 500, color: '#2bff6a' },
+    { id: 'cyan', name: 'Cyan', price: 800, color: '#1ee8ff' },
+    { id: 'purple', name: 'Purple', price: 1200, color: '#b04bff' },
+    { id: 'gold', name: 'Gold', price: 2500, color: '#ffd21a' },
   ],
   trail: [
     { id: 'none', name: 'None', price: 0, colors: [] },
-    { id: 'bubbles', name: 'Bubbles', price: 250, colors: ['#e8fbff', '#9fe3ff'] },
-    { id: 'sparks', name: 'Sparks', price: 400, colors: ['#ffb02e', '#ff6a00'] },
-    { id: 'mint', name: 'Mint', price: 400, colors: ['#7dffc8', '#2bd99a'] },
-    { id: 'rainbow', name: 'Rainbow', price: 1000, colors: ['#ff3b3b', '#ffa12b', '#ffe14d', '#3bdc6a', '#3ba7ff', '#9a5cff'] },
+    { id: 'bubbles', name: 'Bubbles', price: 1200, colors: ['#e8fbff', '#9fe3ff'] },
+    { id: 'sparks', name: 'Sparks', price: 2000, colors: ['#ffb02e', '#ff6a00'] },
+    { id: 'mint', name: 'Mint', price: 2000, colors: ['#7dffc8', '#2bd99a'] },
+    { id: 'rainbow', name: 'Rainbow', price: 6000, colors: ['#ff3b3b', '#ffa12b', '#ffe14d', '#3bdc6a', '#3ba7ff', '#9a5cff'] },
   ],
 };
 // Body skins: Engineer is free, the rest are unlocked with banked coins.
-export const SKIN_PRICE = { Engineer: 0, Racer: 250, Astronaut: 500, Explorer: 800 };
+// Prices assume about 120 to 150 coins a run with missions: the first skin takes 10 to 15 runs.
+export const SKIN_PRICE = { Engineer: 0, Racer: 1500, Astronaut: 4000, Explorer: 8000 };
 export const skins = {
   owned: (name) => (SKIN_PRICE[name] || 0) === 0 || shop.owned().has('skin:' + name),
   buy(name) {
@@ -68,7 +69,7 @@ export const skins = {
 
 // Power-up upgrades: five levels each. A level adds 15% to how long the power-up lasts; the magnet
 // also reaches further.
-export const UPGRADE_PRICES = [150, 300, 500, 800, 1200];
+export const UPGRADE_PRICES = [600, 1200, 2500, 4000, 7000];
 export const UPGRADE_KEYS = ['speed', 'shield', 'magnet', 'double'];
 export const upgrades = {
   all() { const u = read(KEYS.upgrades, {}); return u && typeof u === 'object' ? u : {}; },
@@ -106,8 +107,9 @@ export const shop = {
     write(KEYS.equip, e);
   },
   // Returns 'equipped' | 'bought' | 'poor'.
-  choose(cat, item) {
+  choose(cat, item, mayBuy = true) {
     if (!this.isOwned(cat, item)) {
+      if (!mayBuy) return bank.get() >= item.price ? 'ask' : 'poor';
       if (!bank.spend(item.price)) return 'poor';
       const o = this.owned(); o.add(cat + ':' + item.id); write(KEYS.owned, [...o]);
       this.equip(cat, item);

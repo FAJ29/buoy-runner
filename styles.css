@@ -229,3 +229,15 @@ textarea#saveCode { width: 100%; font: 12px monospace; border-radius: 10px; bord
 .world { background: #e8f3ff; border-radius: 12px; padding: 6px 10px; margin: 6px 0; }
 .world p { margin: 4px 0; font-weight: 700; color: #1f3d66; }
 #board .diffs { margin: 6px 0; }
+
+/* Buy confirmation, above every screen */
+.confirm { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(11, 23, 48, 0.55); }
+.confirm .panel { max-width: 320px; }
+.confirm p { font-weight: 800; font-size: 17px; margin: 4px 0 12px; }
+
+/* Long panels scroll with a finger, and their Done button stays in view at the bottom. */
+.panel { touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+#trophies .panel > .buttons:last-child, #shop .panel > .buttons:last-child, #board .panel > .buttons:last-child, #settings .panel > .buttons:last-child {
+  position: sticky; bottom: -22px; margin: 8px -26px -22px; padding: 10px 26px calc(12px + env(safe-area-inset-bottom) * 0.3);
+  background: rgba(255, 255, 255, 0.97); border-top: 1px solid #dde5ec; border-radius: 0 0 18px 18px;
+}

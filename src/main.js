@@ -432,19 +432,34 @@ function refreshSkins() {
     tag.textContent = owned ? '' : `🪙 ${SKIN_PRICE[s]}`;
   }
 }
+// Nothing is bought on a single tap: every purchase asks first.
+let confirmYes = null;
+function confirmBuy(name, price, onYes) {
+  $('confirmText').textContent = `Buy ${name} for 🪙 ${price}? You have ${bank.get()}.`;
+  $('confirmYes').textContent = `Buy for ${price}`;
+  confirmYes = onYes;
+  $('confirm').classList.remove('hidden');
+}
+function closeConfirm() { confirmYes = null; $('confirm').classList.add('hidden'); }
+$('confirmYes').onclick = () => { const f = confirmYes; closeConfirm(); if (f) f(); };
+$('confirmNo').onclick = () => { audio.click(); closeConfirm(); };
+$('confirm').addEventListener('pointerdown', (e) => { if (e.target === $('confirm')) closeConfirm(); });
+
 function tapSkin(s) {
   audio.unlock();
   $('menuMsg').textContent = '';
   if (skins.owned(s)) { audio.click(); selectSkin(s); if (player && !player.act) player.play('wave'); return; }
   const need = SKIN_PRICE[s] - bank.get();
   if (need > 0) { audio.click(); $('menuMsg').textContent = `${s} costs ${SKIN_PRICE[s]} coins. ${need} more to go!`; return; }
-  if (skins.buy(s)) {
+  audio.click();
+  confirmBuy(`the ${s} skin`, SKIN_PRICE[s], () => {
+    if (!skins.buy(s)) return;
     audio.newBest();
     $('menuMsg').textContent = `${s} unlocked!`;
     selectSkin(s);
     if (player && !player.act) player.play('spin');
     refreshMenu();
-  }
+  });
 }
 for (const s of SKINS) {
   const b = document.createElement('button');
@@ -530,6 +545,7 @@ updateMute();
 function onInput(action, src) {
   // Swipes steer the bot only during a run; on menus a stray swipe or scroll does nothing.
   if (src === 'swipe' && !['intro', 'playing'].includes(g.state)) return;
+  if (!$('confirm').classList.contains('hidden')) { if (action === 'pause') closeConfirm(); return; }
   if (g.state === 'intro') {
     if (action === 'pause') pause(true); else endIntro();   // any input skips the intro
   } else if (g.state === 'playing') {
@@ -875,8 +891,17 @@ function renderShop() {
       b.querySelector('.iname').textContent = item.name;
       b.querySelector('.iprice').textContent = on ? 'On' : owned ? 'Owned' : `🪙 ${item.price}`;
       b.onclick = () => {
-        const r = shop.choose(cat, item);
+        const r = shop.choose(cat, item, false);
         if (r === 'poor') { shopMsg(`You need ${item.price - bank.get()} more coins.`); audio.click(); return; }
+        if (r === 'ask') {
+          audio.click();
+          confirmBuy(`${item.name} ${cat === 'beacon' ? 'beacon' : 'trail'}`, item.price, () => {
+            if (shop.choose(cat, item) === 'bought') { shopMsg(`Bought ${item.name}!`); audio.newBest(); }
+            applyCosmetics();
+            renderShop();
+          });
+          return;
+        }
         if (r === 'bought') { shopMsg(`Bought ${item.name}!`); audio.newBest(); } else { shopMsg(''); audio.click(); }
         applyCosmetics();
         renderShop();
@@ -903,10 +928,12 @@ function renderUpgrades(root) {
     b.textContent = price === null ? 'Max' : `🪙 ${price}`;
     b.disabled = price === null;
     b.onclick = () => {
-      const r = upgrades.buy(k);
-      if (r === 'poor') { shopMsg(`You need ${price - bank.get()} more coins.`); audio.click(); return; }
-      if (r === 'bought') { shopMsg(`${POWERS[k].label} upgraded!`); audio.newBest(); }
-      renderShop();
+      if (bank.get() < price) { shopMsg(`You need ${price - bank.get()} more coins.`); audio.click(); return; }
+      audio.click();
+      confirmBuy(`${POWERS[k].label} level ${lv + 1}`, price, () => {
+        if (upgrades.buy(k) === 'bought') { shopMsg(`${POWERS[k].label} upgraded!`); audio.newBest(); }
+        renderShop();
+      });
     };
     root.appendChild(row);
   }
