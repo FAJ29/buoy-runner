@@ -7,6 +7,13 @@ const NOTE = (n) => 440 * 2 ** ((n - 69) / 12); // MIDI note number to Hz
 const BASS = [45, 45, 57, 45, 48, 48, 60, 48, 43, 43, 55, 43, 40, 40, 52, 47];
 const LEAD = [69, 72, 76, 72, 67, 72, 76, 79, 67, 71, 74, 71, 64, 67, 71, 76];
 
+// Menu track: a calm four-bar loop in C major (C, Am, F, G), eighth-note steps at 84 bpm.
+const MENU_CHORDS = [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59]];
+const MENU_ARP = [0, 2, 3, 1, 2, 3, 2, 1];
+const MENU_MELODY = [76, null, 79, null, 76, 74, 72, null, 72, null, 76, null, 74, null, 69, null,
+  69, null, 72, null, 74, 72, 69, null, 67, null, 71, 74, 79, null, 74, null];
+const FADE = 1.2;   // seconds for the crossfade between the menu and run tracks
+
 export class GameAudio {
   constructor(settings) {
     this.s = settings;   // { master, music, sfx, muted } (0..1), shared with the settings screen
@@ -39,8 +46,13 @@ export class GameAudio {
       src.buffer = ctx.createBuffer(1, 1, 22050);
       src.connect(ctx.destination);
       src.start(0);
-      this.step = 0;
-      this.nextStep = ctx.currentTime + 0.1;
+      this.tracks = {};
+      for (const name of ['menu', 'run']) {
+        const bus = ctx.createGain();
+        bus.gain.value = name === this.want ? 1 : 0;
+        bus.connect(this.musicBus);
+        this.tracks[name] = { bus, step: 0, next: ctx.currentTime + 0.1, until: name === this.want ? Infinity : 0 };
+      }
     }
     if (this.ctx.state === 'suspended' && !this.paused) this.ctx.resume();
   }
@@ -156,24 +168,65 @@ export class GameAudio {
   click() { this._tone(NOTE(81), 0.05, { vol: 0.05, type: 'triangle' }); }
 
   // ---------- music ----------
-  startMusic() { this.musicOn = true; }
-  stopMusic() { this.musicOn = false; }
+  // track: 'menu' or 'run'. Switching crossfades; the run track restarts from its first beat.
+  startMusic(track = 'run') {
+    this.musicOn = true;
+    if (this.want === track) return;
+    this.want = track;
+    const ctx = this.ctx;
+    if (!ctx || !this.tracks) return;
+    const t = ctx.currentTime;
+    for (const [name, tr] of Object.entries(this.tracks)) {
+      tr.bus.gain.cancelScheduledValues(t);
+      tr.bus.gain.setValueAtTime(tr.bus.gain.value, t);
+      if (name === track) {
+        tr.bus.gain.linearRampToValueAtTime(1, t + FADE);
+        if (tr.until < t) { tr.step = 0; tr.next = t + 0.05; }
+        tr.until = Infinity;
+      } else {
+        tr.bus.gain.linearRampToValueAtTime(0, t + FADE);
+        tr.until = Math.min(tr.until, t + FADE);
+      }
+    }
+  }
+  stopMusic() {
+    this.musicOn = false;
+    this.want = null;
+    if (this.tracks) for (const tr of Object.values(this.tracks)) { tr.until = 0; tr.bus.gain.cancelScheduledValues(0); tr.bus.gain.value = 0; }
+  }
 
   tick() {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || !this.musicOn) return;
-    const bpm = 108 + 34 * this.energy;
-    const stepDur = 60 / bpm / 2;
-    if (this.nextStep < ctx.currentTime - 0.2) this.nextStep = ctx.currentTime + 0.05; // after a stall
-    while (this.nextStep < ctx.currentTime + 0.15) {
-      this._musicStep(this.step % 16, this.nextStep - ctx.currentTime, stepDur);
-      this.step++;
-      this.nextStep += stepDur;
+    if (!ctx || ctx.state !== 'running' || !this.musicOn || !this.tracks) return;
+    const now = ctx.currentTime;
+    for (const [name, tr] of Object.entries(this.tracks)) {
+      if (tr.until <= now) continue;
+      const stepDur = name === 'run' ? 60 / (108 + 34 * this.energy) / 2 : 60 / 84 / 2;
+      if (tr.next < now - 0.2) tr.next = now + 0.05; // after a stall
+      while (tr.next < now + 0.15 && tr.next < tr.until) {
+        if (name === 'run') this._musicStep(tr.step % 16, tr.next - now, stepDur, tr.bus);
+        else this._menuStep(tr.step % 32, tr.next - now, stepDur, tr.bus);
+        tr.step++;
+        tr.next += stepDur;
+      }
     }
   }
 
-  _musicStep(i, at, dur) {
-    const bus = this.musicBus;
+  _menuStep(i, at, dur, bus) {
+    const chord = MENU_CHORDS[Math.floor(i / 8)];
+    if (i % 8 === 0) {
+      this._tone(NOTE(chord[0] - 12), dur * 7.5, { type: 'triangle', vol: 0.3, at, attack: 0.04, bus });   // long bass note
+      for (const n of chord.slice(1)) this._tone(NOTE(n), dur * 7.8, { type: 'sine', vol: 0.05, at, attack: 0.6, bus });  // pad
+      this._noise(dur * 8, { freq: 500, to: 250, vol: 0.05, type: 'lowpass', at, bus });                   // a wave washing in
+    }
+    if (i % 8 === 4) this._tone(NOTE(chord[0] - 12), dur * 3.5, { type: 'triangle', vol: 0.18, at, bus });
+    this._tone(NOTE(chord[MENU_ARP[i % 8]] + 12), dur * 1.6, { type: 'triangle', vol: 0.06, at, bus });   // arpeggio
+    if (i % 2 === 1) this._noise(0.05, { freq: 6000, vol: 0.025, type: 'highpass', at, bus });              // soft shaker
+    const m = MENU_MELODY[i];
+    if (m) this._tone(NOTE(m), dur * 1.8, { type: 'sine', vol: 0.1, at, attack: 0.02, bus });
+  }
+
+  _musicStep(i, at, dur, bus) {
     this._tone(NOTE(BASS[i]), dur * 0.9, { type: 'triangle', vol: 0.32, at, bus });
     if (i % 4 === 0) this._tone(150, 0.14, { type: 'sine', to: 45, vol: 0.55, at, bus });            // kick
     if (i % 4 === 2) this._noise(0.12, { freq: 1800, vol: 0.22, q: 0.7, at, bus });                  // snare

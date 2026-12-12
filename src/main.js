@@ -174,7 +174,7 @@ function startRun(mode = g.mode) {
   newRun();
   g.introT = 0;
   player.play('intro');
-  audio.startMusic();
+  audio.startMusic('run');
   setState('intro', null);
 }
 
@@ -189,7 +189,7 @@ function toMenu() {
   if (g.mode === 'daily') g.mode = 'normal';
   audio.setPaused(false);
   newRun();
-  audio.startMusic();
+  audio.startMusic('menu');
   audio.energy = 0;
   setState('menu', 'menu');
   refreshMenu();
