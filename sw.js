@@ -1,6 +1,6 @@
 // Buoy Runner service worker: precaches the game so it runs offline.
 // Bump VERSION whenever any precached file changes, or players keep the old copy.
-const VERSION = 'buoy-runner-v11';
+const VERSION = 'buoy-runner-v12';
 
 const PRECACHE = [
   './',
@@ -19,6 +19,7 @@ const PRECACHE = [
   './src/world.js',
   './src/meta.js',
   './src/weather.js',
+  './src/pwa.js',
   './vendor/three.module.js',
   './vendor/three.core.js',
   './vendor/addons/loaders/GLTFLoader.js',
@@ -39,7 +40,13 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
       // Normal HTTP caching, so files the page has just loaded are not downloaded twice.
-      .then((cache) => cache.addAll(PRECACHE)),
+      .then((cache) => cache.addAll(PRECACHE))
+      // Copies from v10 or older have no "Update now" button, so for them switch over straight away.
+      .then(() => caches.keys())
+      .then((keys) => {
+        const old = keys.some((k) => { const m = /^buoy-runner-v(\d+)$/.exec(k); return m && Number(m[1]) <= 10; });
+        if (old) return self.skipWaiting();
+      }),
       // No skipWaiting here: the new version waits until the player taps "Update now"
       // or the app is closed, so a run in progress is never swapped out from under them.
   );
@@ -47,6 +54,23 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'skipWaiting') self.skipWaiting();
+  // The page reports which day's Daily Run was played; kept for the background badge check.
+  if (event.data && event.data.type === 'daily') {
+    event.waitUntil(caches.open('buoyrunner-state').then((c) =>
+      c.put('./__daily', new Response(JSON.stringify({ date: event.data.date, played: event.data.played })))));
+  }
+});
+
+// Android, installed app: about twice a day, put the "1" badge back if today's Daily Run is unplayed.
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag !== 'daily-badge' || !self.navigator.setAppBadge) return;
+  event.waitUntil((async () => {
+    const res = await (await caches.open('buoyrunner-state')).match('./__daily');
+    const st = res ? await res.json() : null;
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (!st || st.date !== today || !st.played) await self.navigator.setAppBadge(1);
+  })());
 });
 
 self.addEventListener('activate', (event) => {

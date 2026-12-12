@@ -9,6 +9,7 @@ import { bindInput } from './input.js';
 import { GameAudio } from './audio.js';
 import { Particles } from './fx.js';
 import { Weather } from './weather.js';
+import * as pwa from './pwa.js';
 import { bendObject, updateBend } from './bend.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed } from './meta.js';
 
@@ -140,12 +141,17 @@ function quietZone(d) {
   return d > m - 8 && d < m + 2.6 * speedAt(diff(), m) + 6;
 }
 
-const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop'];
+const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying'].includes(g.state));
 }
-function setState(s, screen) { g.state = s; show(screen); if (typeof showUpdate === 'function') showUpdate(); }
+function setState(s, screen) {
+  g.state = s;
+  show(screen);
+  if (typeof showUpdate === 'function') showUpdate();
+  pwa.keepAwake(s === 'intro' || s === 'playing');    // no screen dimming mid-run
+}
 
 function newRun() {
   g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
@@ -173,6 +179,8 @@ function newRun() {
 
 function startRun(mode = g.mode) {
   g.mode = mode === 'challenge' && !challenge ? 'normal' : mode;
+  pwa.goFullscreen();
+  if (!g.persistAsked) { g.persistAsked = true; pwa.protectStorage(); }
   missions.startRun();
   audio.unlock();
   audio.setPaused(false);
@@ -238,7 +246,8 @@ function gameOver() {
   $('shareLink').classList.add('hidden');
   $('overNotes').innerHTML = '';
   for (const l of lines) { const p = document.createElement('p'); p.textContent = l; $('overNotes').appendChild(p); }
-  $('shareBtn').textContent = g.mode === 'daily' ? 'Share score' : 'Challenge a friend';
+  $('shareBtn').textContent = 'Challenge a friend';
+  updateBadge();
   g.overT = 0;
   spawner.clearNear(player.z, 14);
   audio.startMusic('menu');   // no silent gap after a run
@@ -373,6 +382,8 @@ function openSettings() {
   $('set_muted').checked = settings.muted;
   $('set_reduce').checked = settings.reduceMotion;
   $('set_vibrate').checked = settings.vibrate;
+  $('set_badge').checked = settings.badge !== false;
+  $('badgeRow').classList.toggle('hidden', !('setAppBadge' in navigator));
   $('saveMsg').textContent = '';
   $('set_graphics').value = settings.graphics;
   graphicsNote();
@@ -432,8 +443,8 @@ function onInput(action) {
     if (action === 'confirm' || action === 'pause') toMenu();
   } else if (g.state === 'settings') {
     if (action === 'pause') closeSettings();
-  } else if (g.state === 'shop') {
-    if (action === 'pause') toMenu();
+  } else if (g.state === 'shop' || g.state === 'install') {
+    if (action === 'pause' || action === 'confirm') toMenu();
   }
 }
 bindInput(onInput);
@@ -729,7 +740,7 @@ function updateCamera(dt) {
   const st = g.state;
   if (st === 'paused') return;
   let target = RIG_CHASE, k = 10;
-  if (st === 'menu' || st === 'credits' || st === 'settings' || st === 'shop' || st === 'loading') { target = rigFront(); k = 3; }
+  if (['menu', 'credits', 'settings', 'shop', 'install', 'loading'].includes(st)) { target = rigFront(); k = 3; }
   else if (st === 'intro') { target = g.introT < 0.7 ? rigFront() : RIG_CHASE; k = 3.4; }
   else if (st === 'dying' || st === 'over') {
     target = camera.aspect < 0.8 ? { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 } : RIG_OVER;
@@ -805,6 +816,11 @@ function update(rawDt) {
       }
       updateHint();
       emitTrail(dt);
+      if (player.sliding > 0 && player.grounded && (g.dustT = (g.dustT || 0) - dt) <= 0) {
+        g.dustT = 0.05;
+        particles.burst(player.x, 0.05, player.z + 0.5, 2, player.slideStyle === 'roll' ? '#e8d3b0' : '#c9a777',
+          { speed: 1.4, up: 2, size: 0.1, life: 0.35, spread: 0.6 });
+      }
       if (g.combo >= 5 && g.real - g.lastCoin > 0.6) { g.combo = 0; $('combo').classList.add('hidden'); }
       if ((g.missionT += rawDt) > 0.5) { g.missionT = 0; checkMissions(false); }
     }
@@ -840,7 +856,7 @@ function update(rawDt) {
     g.overT += rawDt;
     player.root.rotation.x *= Math.exp(-rawDt * 5);                         // gets back up
     player.update(rawDt, 0, g.isBest && g.overT > 1.2 ? 'celebrate' : 'dizzy', g.powers, g.real);
-  } else if (g.state === 'menu' || g.state === 'credits' || g.state === 'settings' || g.state === 'shop') {
+  } else if (['menu', 'credits', 'settings', 'shop', 'install'].includes(g.state)) {
     player.update(rawDt, 0, 'idle', g.powers, g.real);
   }
   particles.update(dt);
@@ -857,6 +873,7 @@ if (DEBUG) $('fps').classList.remove('hidden');
 function frame(now) {
   requestAnimationFrame(frame);
   watchFps(now - last);
+  pwa.pollGamepads(onInput);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (player && g.state !== 'paused' && !(DEBUG && window.__buoy.freeze)) update(dt);
@@ -886,6 +903,8 @@ new GLTFLoader().load(
     selectSkin(g.skin);
     applyCosmetics();
     toMenu();
+    updateBadge();
+    runShortcut();
     snapCamera = true;
   },
   (e) => { if (e.total && e.loaded <= e.total) $('loadText').textContent = `Loading… ${Math.round(100 * e.loaded / e.total)}%`; },  // compressed downloads can report loaded > total
@@ -897,6 +916,72 @@ new GLTFLoader().load(
 requestAnimationFrame(frame);
 
 // Offline support. Add ?nosw to the address to run without the service worker.
+
+// ---------- app features: install, badge, score card, shortcuts ----------
+function refreshInstall() {
+  const m = pwa.installMode();
+  $('installBtn').classList.toggle('hidden', !m);
+}
+pwa.initInstall(refreshInstall);
+refreshInstall();
+$('installBtn').onclick = async () => {
+  audio.click();
+  if (pwa.installMode() === 'prompt') { await pwa.promptInstall(); refreshInstall(); }
+  else setState('install', 'install');
+};
+$('installBack').onclick = toMenu;
+
+function updateBadge() {
+  const d = daily.state();
+  const waiting = !d.rewarded && settings.badge !== false;
+  pwa.setDailyBadge(waiting);
+  pwa.shareDailyWithWorker(d.date, d.rewarded);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) updateBadge(); });
+$('set_badge').onchange = async (e) => {
+  settings.badge = e.target.checked;
+  if (settings.badge && pwa.badgeNeedsPermission()) {
+    const ok = await pwa.askBadgePermission();
+    $('badgeNote').textContent = ok ? '' : 'iPhone only shows badges if notifications are allowed for this app.';
+  }
+  saveSettings();
+  updateBadge();
+};
+
+$('cardBtn').onclick = async () => {
+  audio.click();
+  const info = { score: Math.floor(g.score), distance: Math.floor(g.distance), coins: g.coins,
+    label: g.mode === 'daily' ? 'Daily Run' : g.mode === 'tutorial' ? 'Tutorial' : diff().label };
+  const blob = await pwa.scoreCard(renderer.domElement, () => renderer.render(scene, camera), info);
+  if (!blob) return;
+  const file = new File([blob], 'buoy-runner-score.png', { type: 'image/png' });
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set('seed', String(g.seed));
+  url.searchParams.set('diff', g.runDiffKey === 'tutorial' ? 'easy' : (g.runDiffKey || g.diffKey));
+  url.searchParams.set('score', String(info.score));
+  const text = `I scored ${info.score} on Buoy Runner! Same course, can you beat it? ${url.href}`;
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text, title: 'Buoy Runner' }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a');            // no file sharing: download the picture instead
+  a.href = URL.createObjectURL(blob);
+  a.download = 'buoy-runner-score.png';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+// Home-screen shortcuts (Android long-press) open with ?start=play|daily|tutorial.
+const startParam = params.get('start');
+if (startParam) {
+  params.delete('start');
+  const q = params.toString();
+  history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+}
+function runShortcut() {
+  const m = { play: 'normal', daily: 'daily', tutorial: 'tutorial' }[startParam];
+  if (m && g.state === 'menu') startRun(m);
+}
+
 // ---------- updates ----------
 // The home-screen app checks for a new version when it opens and whenever it comes back to the
 // front. A new version downloads in the background and waits; the player gets an "Update ready"
@@ -908,7 +993,7 @@ function offerUpdate(sw) {
   showUpdate();
 }
 function showUpdate() {
-  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading'].includes(g.state);
+  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install'].includes(g.state);
   $('updateBar').classList.toggle('hidden', !(waitingSW && calm));
 }
 $('updateBtn').onclick = () => {

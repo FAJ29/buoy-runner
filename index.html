@@ -13,6 +13,19 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <!-- iPhone and iPad launch screens (portrait) -->
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-1170x2532.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-1284x2778.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-1179x2556.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-1290x2796.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-1206x2622.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-1320x2868.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1640x2360.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1668x2388.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-2048x2732.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1620x2160.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 834px) and (device-height: 1112px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1668x2224.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1536x2048.png">
   <link rel="stylesheet" href="styles.css">
   <script type="importmap">
     {
@@ -68,6 +81,7 @@
         <button id="shopBtn">Shop</button>
         <button id="settingsBtn">Settings</button>
         <button id="tutorialBtn">Tutorial</button>
+        <button id="installBtn" class="hidden">📲 Install app</button>
         <button id="creditsBtn">Credits</button>
       </div>
       <h2>Missions</h2>
@@ -106,6 +120,7 @@
       <input id="shareLink" class="hidden" readonly aria-label="Challenge link">
       <div class="buttons column">
         <button id="restartBtn" class="primary">Run again</button>
+        <button id="cardBtn">Share score card</button>
         <button id="shareBtn">Challenge a friend</button>
         <button id="menuBtn">Main menu</button>
       </div>
@@ -128,6 +143,8 @@
         <label class="check"><input id="set_muted" type="checkbox"> Mute all sound</label>
         <label class="check"><input id="set_reduce" type="checkbox"> Reduce motion (no camera swoops, gentler track bends)</label>
         <label class="check"><input id="set_vibrate" type="checkbox"> Vibration (Android phones)</label>
+        <label id="badgeRow" class="check hidden"><input id="set_badge" type="checkbox"> App icon badge when today's Daily Run is waiting</label>
+        <p id="badgeNote" class="note"></p>
       </div>
       <h2>Save backup</h2>
       <p class="help">Copy this code to move your coins and unlocks to another device, or to restore them if the browser clears its storage.</p>
@@ -145,6 +162,20 @@
       <div id="shopItems"></div>
       <p id="shopMsg" class="help"></p>
       <div class="buttons"><button id="shopBack" class="primary">Done</button></div>
+    </div>
+  </div>
+
+  <div id="install" class="screen">
+    <div class="panel">
+      <h1>Install on iPhone</h1>
+      <ol class="steps">
+        <li>Open this page in <strong>Safari</strong>.</li>
+        <li>Tap the <strong>Share</strong> button <span class="glyph">⬆︎</span> (bottom of the screen, or top right on iPad).</li>
+        <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+        <li>Tap <strong>Add</strong>. Buoy Runner now opens full screen from your Home Screen, works offline and updates itself.</li>
+      </ol>
+      <p class="help">The Home Screen app keeps its own save. To bring coins over from Safari, use Settings → Copy save code here, then Load code in the app.</p>
+      <div class="buttons"><button id="installBack" class="primary">Got it</button></div>
     </div>
   </div>
 

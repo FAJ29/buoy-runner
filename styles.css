@@ -172,3 +172,7 @@ textarea#saveCode { width: 100%; font: 12px monospace; border-radius: 10px; bord
   background: #0b1730; color: white; border-radius: 14px; padding: 8px 8px 8px 16px; display: flex; gap: 12px;
   align-items: center; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 20; max-width: 94%; }
 .updatebar button { padding: 8px 14px; font-size: 15px; }
+
+.steps { text-align: left; padding-left: 22px; margin: 10px 0; line-height: 1.45; }
+.steps li { margin: 6px 0; }
+.glyph { display: inline-block; padding: 0 6px; border-radius: 6px; background: #e6eefc; color: #1b6ef3; font-weight: 800; }
