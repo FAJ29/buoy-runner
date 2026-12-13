@@ -502,6 +502,9 @@ export class Scenery {
     const first = Math.floor(distance / BEAT) - 1, o = this._o;
     for (let w = 0; w < WINDOW; w++) this._pieces[w] = pieceAt(first + w);
     for (const p of this.kinds) {
+      // A kind with no piece near the bot is neither updated nor drawn.
+      if (!this._pieces.includes(p.piece)) { p.mesh.visible = false; continue; }
+      p.mesh.visible = true;
       for (let w = 0; w < WINDOW; w++) {
         const k = first + w, base = (((k % WINDOW) + WINDOW) % WINDOW) * p.per;
         if (this._pieces[w] !== p.piece) { for (let j = 0; j < p.per; j++) p.mesh.setMatrixAt(base + j, this._zero); continue; }

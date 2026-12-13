@@ -20,6 +20,9 @@ const HIT = {
   snowball: { hw: 0.9, y0: 0, y1: 1.9, hd: 0.9 },    // snow only: giant snowball rolls at you, dodge it
   bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },         // rain only: lightning strikes the glowing lane
 };
+// How many of each obstacle are built before the run. A row has at most three of a kind and about
+// five rows are ahead of the bot at once; more are still made on demand if a course needs them.
+const POOL = { barrier: 9, gate: 6, block: 9, gap: 6, barrel: 4, crane: 2, ship: 2, gull: 3, snowball: 3, bolt: 3, tsunami: 2 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
 
@@ -569,15 +572,23 @@ export class Spawner {
 
   // Build one of every obstacle and compile its shaders up front, so the first
   // ship or crane of a run does not stall a frame.
-  warm(renderer, camera, extra = []) {
-    const made = ['barrier', 'gate', 'block', 'gap', 'barrel', 'crane', 'ship', 'gull', 'snowball', 'bolt', ...(this.makeWave ? ['tsunami'] : [])].map((t) => this._obstacle(t, 1, -20));
-    made.forEach((o) => o.markers?.forEach((m) => { m.visible = true; }));
-    for (const p of this.pickups) p.mesh.visible = true;
-    const hidden = extra.filter((o) => !o.visible);
-    hidden.forEach((o) => { o.visible = true; });
+  // Builds the whole pool now (POOL of each type), so no mesh is created during a run. Then shows
+  // everything in the scene once, hidden things too (rain, drone, whale, scenery), and compiles their
+  // shaders for `target`, the surface the game really draws the scene into. A shader compiled for
+  // another surface is not reused, and compiling one mid-run stalls a frame.
+  warm(renderer, camera, target = null) {
+    const made = [];
+    for (const t in POOL) {
+      if (t === 'tsunami' && !this.makeWave) continue;
+      for (let i = 0; i < POOL[t]; i++) made.push(this._obstacle(t, 1, -20));
+    }
+    const hidden = [];
+    this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
     renderer.compile(this.scene, camera);
+    renderer.setRenderTarget(before);
     hidden.forEach((o) => { o.visible = false; });
-    for (const p of this.pickups) p.mesh.visible = false;
     made.forEach((o) => this._release(o));
   }
 

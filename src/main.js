@@ -1255,7 +1255,7 @@ function update(rawDt) {
 let last = performance.now(), frames = 0, fpsT = 0;
 const showFps = () => DEBUG || !!settings.showFps;
 $('fps').classList.toggle('hidden', !showFps());
-let fpsLast = performance.now();
+let fpsLast = performance.now(), worstMs = 0, worstShown = 0, worstAt = 0, lateFrames = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   watchFps(now - last);
@@ -1266,10 +1266,16 @@ function frame(now) {
   audio.tick();
   drawFrame();
   if (showFps()) {
-    frames++; fpsT += (now - fpsLast) / 1000;
+    // worst: the longest frame of the last 3 seconds. late: frames over 25 ms since the run began (a hitch you can feel).
+    const ms = now - fpsLast;
+    if (ms > worstMs) worstMs = ms;
+    if (ms > 25 && g.state === 'playing') lateFrames++;
+    if (g.state !== 'playing' && g.state !== 'dying' && g.state !== 'paused') lateFrames = 0;
+    if (now - worstAt > 3000) { worstShown = worstMs; worstMs = 0; worstAt = now; }
+    frames++; fpsT += ms / 1000;
     if (fpsT >= 0.5) {
       const r = renderer.getPixelRatio(), q = Q();
-      $('fps').textContent = `${Math.round(frames / fpsT)} fps · ${r}x${q.low ? ' lite' : ''}${settings.graphics === 'auto' ? ' · step ' + autoLevel : ''}`;
+      $('fps').textContent = `${Math.round(frames / fpsT)} fps · ${r}x${q.low ? ' lite' : ''}${settings.graphics === 'auto' ? ' · step ' + autoLevel : ''} · worst ${Math.round(Math.max(worstShown, worstMs))} ms · late ${lateFrames}`;
       frames = 0; fpsT = 0;
     }
   }
@@ -1290,7 +1296,7 @@ new GLTFLoader().load(
     const bot = gltf.scene.getObjectByName('BuoyBot') || gltf.scene;
     player = new Player(scene, bot, quality);
     bendObject(scene);   // world, bot, effects and particles all follow the track bend
-    spawner.warm(renderer, camera, Object.values(player.fx));
+    spawner.warm(renderer, camera, Q().low ? null : post.sceneRT);
     selectSkin(g.skin);
     applyCosmetics();
     toMenu();
