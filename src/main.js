@@ -12,12 +12,12 @@ import { Weather } from './weather.js';
 import * as pwa from './pwa.js';
 import { bendObject, updateBend } from './bend.js';
 import { Post } from './post.js';
-import { Water } from './water.js';
+import { Water, WATER_Y } from './water.js';
 import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
-import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt } from './ride.js';
+import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder } from './ride.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -192,6 +192,7 @@ const scenery = new Scenery(scene, spray, water, (big) => {
 });
 const ride = new WaveRide(scene, scenery.waveGeo, scenery.waveMat);
 const jet = new JetSki(scene);
+const kraken = new Kraken(scene);
 const rideNow = () => (g.mode === 'tutorial' ? 0 : rideLift(g.distance));
 spawner.zone = (d) => (g.mode === 'tutorial' ? '' : zoneAt(d));
 spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
@@ -213,6 +214,7 @@ const taps = new Taps(scene, camera, sparks, {
   },
   deflect(o) {
     knock(o, 1);
+    if (o.type === 'tentacle' && g.diveK >= 0) krakenHit();
     g.coins += 5 * mult(); g.deflects = (g.deflects || 0) + 1;
     addFlow(); buzz(18);
     popup('Sent back! +' + 5 * mult());
@@ -313,7 +315,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0 });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -529,6 +531,40 @@ function jetRamp(o) {
     g.shake = Math.max(g.shake, 0.25);
     buzz(20);
   }
+}
+
+// The dive: under the sea, the kraken. Send DIVE.hits of its arms back with a tap and it lets go.
+function diveEvents(dt) {
+  const k = g.mode === 'tutorial' ? -1 : diveAt(g.distance);
+  if (k >= 0 && g.diveK !== k) {
+    g.diveK = k; g.diveHits = 0; spawner.calm = false;
+    g.lens = 1; g.heavyT = 1.5;
+    later(1, () => audio.splash(true));
+    toast(touch ? '🐙 The kraken! Tap its arms to send them back' : '🐙 The kraken! Click its arms to send them back', 3);
+  } else if (k < 0 && g.diveK >= 0) {
+    g.diveK = -1;
+    g.lens = 1; g.heavyT = 1.5;
+    later(1, () => audio.splash(true));
+    if (!spawner.calm) { g.coins += DIVE.through; toast(`Back in the air! +${DIVE.through} coins`, 2.4); }
+    spawner.calm = false;
+  }
+  if (g.diveK >= 0 && (g.diveT -= dt) <= 0) {
+    g.diveT = 0.22;
+    spray.burst(player.x + (Math.random() - 0.5) * 5, 0.3, player.z - 4 - Math.random() * 10, 2, '#d8f6ff', { speed: 0.6, up: 2.2, size: 0.13, life: 1.4, spread: 0.6, grav: -1.5 });
+  }
+}
+function krakenHit() {
+  if (spawner.calm) return;
+  g.diveHits++;
+  if (g.diveHits < DIVE.hits) { toast(`Kraken ${g.diveHits} / ${DIVE.hits}`, 1.2); return; }
+  spawner.calm = true;
+  g.coins += DIVE.reward; g.bosses++;
+  g.score += 800 * mult();
+  spawner.clearNear(player.z, 120);
+  toast(`The kraken lets go! +${DIVE.reward} coins`, 2.8);
+  audio.shipHit(); audio.newBest();
+  g.shake = Math.max(g.shake, 0.5);
+  buzz([40, 40, 80]);
 }
 
 function gameOver() {
@@ -1365,6 +1401,7 @@ function update(rawDt) {
     rideEvents();
     currents(dt);
     jetEvents(dt);
+    diveEvents(dt);
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
       audio.land();
@@ -1406,7 +1443,7 @@ function update(rawDt) {
       if (g.distance >= g.nextMilestone) {
         toast(`${g.nextMilestone} m!`, 1.4);
         audio.milestone();
-        if (!settings.reduceMotion && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
+        if (!settings.reduceMotion && !boss.active && !(g.rideA > 0) && !(g.diveA > 0)) g.swoopPending = g.real + 2.5;
         else { scenery.breach('side', player.z, g.speed); audio.whale(); }
         g.nextMilestone += MILESTONE_EVERY;
       }
@@ -1471,6 +1508,10 @@ function update(rawDt) {
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
   atmosphere.aurora += ((g.zone === 'ice' || g.zone === 'deep' ? 1 : 0.6) - atmosphere.aurora) * Math.min(1, rawDt * 0.5);
+  g.diveA = g.mode === 'tutorial' || IDLE_STATES.has(g.state) || g.state === 'loading' ? 0 : diveUnder(g.distance);
+  atmosphere.under = g.diveA;
+  water.mesh.position.y = WATER_Y + 9 * g.diveA;          // the surface closes over the walkway
+  kraken.update(g.diveA, spawner.calm, player, g.real, rawDt);
   atmosphere.update(g.todStart + g.distance / DAY_LENGTH, weather, g.real);
   spawner.coinMat.emissiveIntensity = 1 + atmosphere.night * 1.6;
   world.update(dt, player.z, g.t);

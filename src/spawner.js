@@ -23,7 +23,7 @@ const HIT = {
 };
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 3 };
+const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
 
@@ -316,6 +316,7 @@ export class Spawner {
     R = rng(seed || randomSeed());
     this.diff = diff;
     this.carve = 0;
+    this.calm = false;        // the kraken has let go: the rest of the dive is clear
     this.quiet = quiet;   // quiet(d) -> true where no obstacles may spawn (milestone swoops)
     for (const o of this.obstacles) this._release(o);
     for (const p of this.pickups) { p.on = false; p.mesh.visible = false; }
@@ -444,6 +445,13 @@ export class Spawner {
     const special = d - this.lastSpecial > 70;
     const r = R();
     const w = this.weatherAt(d), wr = R();
+    if (this.zone(d) === 'dive') {
+      // The dive: the kraken's arms, one after another, until it lets go (calm). Then only coins.
+      if (this.calm) { this._coinLine([1, 0, 1, 2][this.carve++ % 4], z, 7); return 0; }
+      const extra = this._tentacleRow(z, d);
+      this.obstacles.forEach((o) => { if (o.on && o.type === 'tentacle' && !o.struck) o.boss = true; });      // a tap sends it back
+      return extra + 6;
+    }
     if (special && this.zone(d) === 'deep' && R() < 0.5) return this._tentacleRow(z, d);
     if (w && special && wr < 0.4) return w === 'rain' ? this._boltRow(z, d) : this._snowballRow(z, d);
     if (special && F.has('ship') && r < 0.14) return this._shipRow(z, d);

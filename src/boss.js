@@ -6,7 +6,7 @@ import { box, cyl, merged, vcMaterial } from './geo.js';
 import { LANES } from './config.js';
 import { rng } from './meta.js';
 
-export const BOSS = { first: 1500, every: 1700, length: 620, lead: 1.25, reward: 100 };
+export const BOSS = { first: 1500, every: 2200, length: 620, lead: 1.25, reward: 100 };
 // Index of the boss stretch at distance d, or -1. pad widens the stretch at both ends.
 export function bossAt(d, pad = 0) {
   const u = d - BOSS.first + pad;

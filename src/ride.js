@@ -4,8 +4,9 @@
 import * as THREE from 'three';
 import { box, merged, vcMaterial } from './geo.js';
 
-// Stretches at 700 m, 2400 m, 4100 m ... They never meet the drone's stretches (1500 m + 1700 k).
-export const RIDE = { first: 700, every: 1700, length: 280, ramp: 34, height: 1.8, speed: 1.25, reward: 40 };
+// The route repeats every 2200 m: jet ski 430, wave ride 700, cross current 1150, drone 1500, dive 2150.
+// Stretches at 700 m, 2900 m, 5100 m ...
+export const RIDE = { first: 700, every: 2200, length: 280, ramp: 34, height: 1.8, speed: 1.25, reward: 40 };
 // Index of the ride stretch at distance d, or -1. pad widens the stretch at both ends.
 export function rideAt(d, pad = 0) {
   const u = d - RIDE.first + pad;
@@ -23,10 +24,9 @@ export function rideLift(d) {
   return a * a * (3 - 2 * a);
 }
 
-// Cross current: stretches at 1150 m, 2850 m, 4550 m ... where the sea runs across the walkway and
+// Cross current: stretches at 1150 m, 3350 m, 5550 m ... where the sea runs across the walkway and
 // shoves the bot one lane sideways every few seconds. The side it comes from glows first.
-// Clear of the wave rides (700 m + 1700 k) and the drone (1500 m + 1700 k).
-export const CURRENT = { first: 1150, every: 1700, length: 300, warn: 1.0, gap: 2.6, reward: 30 };
+export const CURRENT = { first: 1150, every: 2200, length: 300, warn: 1.0, gap: 2.6, reward: 30 };
 export function currentAt(d) {
   const u = d - CURRENT.first;
   if (u < 0) return -1;
@@ -34,9 +34,9 @@ export function currentAt(d) {
   return u - k * CURRENT.every < CURRENT.length ? k : -1;
 }
 
-// Jet ski: stretches at 430 m, 2130 m, 3830 m ... The bot rides a jet ski at 1.45 times the speed and
+// Jet ski: stretches at 430 m, 2630 m, 4830 m ... The bot rides a jet ski at 1.45 times the speed and
 // nothing can stop it: every obstacle it meets is a ramp that throws it into a flip.
-export const JET = { first: 430, every: 1700, length: 220, speed: 1.45, ramp: 6, reward: 30 };
+export const JET = { first: 430, every: 2200, length: 220, speed: 1.45, ramp: 6, reward: 30 };
 export function jetAt(d) {
   const u = d - JET.first;
   if (u < 0) return -1;
@@ -66,6 +66,53 @@ export class JetSki {
     this.roll += (lean - this.roll) * Math.min(1, dt * 8);
     this.mesh.position.set(player.x, player.y - 0.12, player.z);
     this.mesh.rotation.set(Math.min(0.5, Math.max(-0.5, -player.vy * 0.03)), 0, -this.roll);
+  }
+}
+
+// The dive: stretches at 2150 m, 4350 m ... A whirlpool pulls the walkway under the sea. Down there the
+// kraken guards the way: its arms slam the lanes (the 'tentacle' obstacle) and a tap sends one back.
+// Enough arms sent back and it lets go. under(d) is 0..1: how far below the surface the route is.
+export const DIVE = { first: 2150, every: 2200, length: 420, ramp: 28, hits: 4, reward: 150, through: 40 };
+export function diveAt(d) {
+  const u = d - DIVE.first;
+  if (u < 0) return -1;
+  const k = Math.floor(u / DIVE.every);
+  return u - k * DIVE.every < DIVE.length ? k : -1;
+}
+export function diveUnder(d) {
+  const u = d - DIVE.first;
+  if (u < 0) return 0;
+  const x = u % DIVE.every;
+  if (x >= DIVE.length) return 0;
+  const a = Math.min(1, x / DIVE.ramp, (DIVE.length - x) / DIVE.ramp);
+  return a * a * (3 - 2 * a);
+}
+
+// The kraken itself: a dark head with two lit eyes, far ahead in the murk.
+export class Kraken {
+  constructor(scene) {
+    const P = '#5a1d3a', Q = '#74284c', p = [];
+    p.push(box(9, 7, 7, P, 0, 6, 0), box(7, 5, 6, Q, 0, 11, 0.5), box(4.5, 3.5, 4.5, P, 0, 14.5, 1));
+    for (let i = 0; i < 6; i++) p.push(box(1.6, 5, 1.6, i % 2 ? P : Q, -5 + i * 2, 1, -1.5, 0, 0, (i - 2.5) * 0.12));
+    this.root = new THREE.Group();
+    this.root.add(new THREE.Mesh(merged(p), vcMaterial));
+    this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xffe14d });
+    const eg = new THREE.BoxGeometry(1.5, 0.9, 0.3);
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(eg, this.eyeMat); e.position.set(sx * 2.3, 7, -3.6); this.root.add(e); }
+    this.root.rotation.y = Math.PI;            // the eyes face the bot
+    this.root.visible = false;
+    scene.add(this.root);
+    this.sink = 0;
+  }
+
+  // a: 0..1 how far under the route is. down: the kraken has let go and sinks away.
+  update(a, down, player, t, dt) {
+    const on = a > 0.02;
+    this.root.visible = on;
+    if (!on) { this.sink = 0; return; }
+    this.sink = Math.min(1, Math.max(0, this.sink + (down ? dt * 0.5 : -dt)));
+    this.root.position.set(Math.sin(t * 0.5) * 1.5, -9 + 5 * a - this.sink * 16 + Math.sin(t * 0.9) * 0.4, player.z - 62);
+    this.eyeMat.color.setHex(down ? 0x7a6a30 : Math.sin(t * 5) > 0.92 ? 0x332a10 : 0xffe14d);      // it blinks
   }
 }
 

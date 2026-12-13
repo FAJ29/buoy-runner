@@ -130,6 +130,7 @@ export class Atmosphere {
     this.now.dir = new THREE.Vector3();
     this.fog = new THREE.Color();
     this.night = 0;
+    this.under = 0;           // 0..1: the route is under the sea (the dive); the game sets it
     this.aurora = 0.6;        // how strong the aurora is at full night, 0..1; the game raises it far from shore
     this.sky = new THREE.Mesh(
       new THREE.IcosahedronGeometry(1, 3),
@@ -172,7 +173,15 @@ export class Atmosphere {
     n.dir.copy(a.dir).lerp(b.dir, u).normalize();
     this.night = n.night;
 
-    const ar = weather.amount.rain, as = weather.amount.snow, flash = weather.flash;
+    const uw = this.under;
+    if (uw > 0) {
+      // Under water: everything far away is blue-green murk, and less light gets down here.
+      n.hor.lerp(_t.set(0x0d5c78), uw); n.zen.lerp(_t.set(0x2aa6b8), uw * 0.9);
+      n.cloudLit.lerp(_t.set(0x1a7f96), uw); n.cloudShade.lerp(_t.set(0x0d5c78), uw);
+      n.hemiSky.lerp(_t.set(0x58c8d8), uw * 0.8); n.hemiGnd.lerp(_t.set(0x0a3a52), uw * 0.8);
+      n.sun.lerp(_t.set(0x9fe8f0), uw * 0.7);
+    }
+    const ar = weather.amount.rain * (1 - uw), as = weather.amount.snow * (1 - uw), flash = weather.flash * (1 - uw);
     const dim = 0.25 + 0.75 * (1 - n.night);            // weather greys are darker at night
     mixTint(n.hor, 0.9, dim, ar, as); mixTint(n.zen, 0.75, dim, ar, as); mixTint(n.cloudLit, 0.7, dim, ar, as);
     mixTint(n.cloudShade, 0.6, dim, ar, as); mixTint(n.shallow, 0.45, dim, ar, as); mixTint(n.deep, 0.3, dim, ar, as);
@@ -185,6 +194,7 @@ export class Atmosphere {
     fog.color.copy(this.fog);
     fog.near = CLEAR.near + (RAIN.near - CLEAR.near) * ar + (SNOW.near - CLEAR.near) * as;
     fog.far = CLEAR.far + (RAIN.far - CLEAR.far) * ar + (SNOW.far - CLEAR.far) * as;
+    if (uw > 0) { fog.near += (4 - fog.near) * uw; fog.far += (85 - fog.far) * uw; }
 
     const w = this.world;
     w.sun.color.copy(n.sun);
@@ -198,11 +208,11 @@ export class Atmosphere {
     const su = this.sky.material.uniforms;
     su.uSunColor.value.copy(n.sun);
     su.uTime.value = t;
-    su.uStars.value = n.stars * clearSky;
-    su.uCloud.value = CLEAR.cloud + (RAIN.cloud - CLEAR.cloud) * ar + (SNOW.cloud - CLEAR.cloud) * as;
-    su.uDisc.value = n.disc * clearSky;
+    su.uStars.value = n.stars * clearSky * (1 - uw);
+    su.uCloud.value = (CLEAR.cloud + (RAIN.cloud - CLEAR.cloud) * ar + (SNOW.cloud - CLEAR.cloud) * as) * (1 - uw);
+    su.uDisc.value = n.disc * clearSky * (1 - uw);
     su.uFlash.value = flash;
-    su.uAurora.value = this.aurora * clearSky * Math.min(1, Math.max(0, (n.night - 0.55) / 0.4)) ** 2;
+    su.uAurora.value = this.aurora * clearSky * (1 - uw) * Math.min(1, Math.max(0, (n.night - 0.55) / 0.4)) ** 2;
 
     const e = _env;       // reused every frame
     e.deep = n.deep; e.shallow = n.shallow; e.zenith = n.zen; e.horizon = this.fog; e.sunColor = n.sun; e.sunDir = n.dir;
