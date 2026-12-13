@@ -2,7 +2,7 @@
 // The player runs toward -Z; lane 0 is on the left of the screen.
 
 // Shown in Settings. Keep in step with VERSION in sw.js.
-export const APP_VERSION = 'v47';
+export const APP_VERSION = 'v48';
 
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.

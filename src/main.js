@@ -411,7 +411,7 @@ function offerRevive() {
   const price = REVIVE.price[g.revives];
   g.state = 'revive';
   g.reviveT = REVIVE.time;
-  $('reviveText').textContent = `Keep going? You have 🪙 ${bank.get()}.`;
+  $('reviveText').textContent = `Keep going? You have 🪙 ${bank.get()}. A revived run is not ranked.`;
   $('reviveYes').textContent = `Continue for 🪙 ${price}`;
   $('reviveYes').disabled = true;
   $('revive').classList.remove('hidden');
@@ -534,7 +534,7 @@ function jetRamp(o) {
 function gameOver() {
   checkMissions(true);
   const banked = bank.add(g.coins);
-  g.isBest = g.mode !== 'tutorial' && g.score > g.best && g.score > 0;
+  g.isBest = g.mode !== 'tutorial' && !g.revives && g.score > g.best && g.score > 0;      // a bought revive: no best score, no ranking
   if (g.isBest) { g.best = Math.floor(g.score); store.set(bestKey(), g.best); }
   $('finalScore').textContent = Math.floor(g.score);
   $('finalDist').textContent = Math.floor(g.distance) + ' m';
@@ -1175,6 +1175,14 @@ function postWorld() {
   const box = $('worldBox');
   pendingPost = null;
   box.classList.add('hidden');
+  if (g.revives > 0 && g.mode !== 'tutorial') {
+    // Rule (v48): a run that used a paid revive is for coins and fun. It is not sent to the leaderboard.
+    g.ticket = null;
+    $('nameRow').classList.add('hidden');
+    $('worldMsg').textContent = 'Revived run: not ranked. Coins, missions and trophies still count.';
+    box.classList.remove('hidden');
+    return;
+  }
   if (!board.enabled() || !g.ticket || g.mode === 'tutorial' || g.score < 1) return;
   const run = { score: g.score, distance: g.distance, coins: g.coins, secs: g.runSecs };
   const ticket = g.ticket, label = 'the world board';
