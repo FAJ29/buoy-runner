@@ -1,20 +1,64 @@
-// Things beside the walkway: floating solar islands, an offshore wind park, a pod of dolphins and
-// the whale that breaches at each milestone. All of it is for show: nothing here can be hit, and
+// Things beside the walkway: islands, surfers, floating solar, wind turbines, oil rigs, a kraken, a pod
+// of dolphins and the whale that breaches at each milestone. All of it is for show: nothing here can be hit, and
 // none of it uses the course's seeded random numbers, so challenge courses stay the same.
 import * as THREE from 'three';
 import { box, cyl, merged, vcMaterial } from './geo.js';
 import { WATER_Y } from './water.js';
 
-// Which stretch of the route a distance is in. After the open sea at the start the biomes repeat.
-const BIOMES = [['solar', 650], ['harbour', 600], ['oil', 650], ['wind', 600], ['ice', 650], ['sea', 250]];
-const CYCLE = BIOMES.reduce((s, b) => s + b[1], 0);
+// Which stretch of the route a distance is in. The farther from shore, the stranger the sea: first the
+// coast, then floating solar, offshore wind, a shipping lane and the oil field. Past those the ice
+// field and the deep (kraken water) take turns for as long as the run lasts. A short stretch of open
+// sea separates every two themed stretches.
+const ROUTE = [['coast', 200], ['solar', 500], ['sea', 100], ['wind', 550], ['sea', 100], ['harbour', 250], ['sea', 100], ['oil', 650], ['sea', 100]];
+const FAR = [['ice', 450], ['sea', 100], ['deep', 700], ['sea', 100]];
+const ROUTE_LEN = ROUTE.reduce((s, b) => s + b[1], 0), FAR_LEN = FAR.reduce((s, b) => s + b[1], 0);
 export function zoneAt(d) {
-  if (d < 250) return 'sea';
-  let u = (d - 250) % CYCLE;
-  for (const [name, len] of BIOMES) { if (u < len) return name; u -= len; }
+  let u = Math.max(0, d), list = ROUTE;
+  if (u >= ROUTE_LEN) { u = (u - ROUTE_LEN) % FAR_LEN; list = FAR; }
+  for (const [name, len] of list) { if (u < len) return name; u -= len; }
   return 'sea';
 }
-export const ZONE_TEXT = { solar: '☀ Floating solar farm', wind: '🌬 Offshore wind park', harbour: '⚓ Container harbour', oil: '🛢 Oil field', ice: '🧊 Ice field' };
+export const ZONE_TEXT = { solar: '☀ Floating solar farm', wind: '🌬 Offshore wind park', harbour: '⚓ Shipping lane', oil: '🛢 Oil field', ice: '🧊 Ice field', deep: '🐙 The deep' };
+
+// What stands beside the walkway. The route is cut into beats of BEAT metres and each beat holds one
+// piece or nothing ('open' is empty water). ODDS gives each zone's mix in percent. The pieces are
+// dealt, not rolled: every piece earns its share each beat and the one that is owed the most comes
+// next, with a little noise. So the mix holds over any short stretch, the pieces come evenly spaced,
+// and no piece comes twice in a row. The first piece named in a zone is its theme and opens the zone.
+export const BEAT = 40;
+export const ODDS = {
+  coast:   { island: 22, open: 34, surfer: 22, sailboat: 14, lighthouse: 8 },
+  sea:     { open: 50, sailboat: 16, island: 14, surfer: 12, lighthouse: 8 },
+  solar:   { solar: 34, open: 38, turbine: 9, sailboat: 7, island: 6, surfer: 6 },
+  wind:    { turbine: 38, open: 36, solar: 9, sailboat: 9, island: 8 },
+  harbour: { barges: 40, open: 28, crane: 22, sailboat: 10 },
+  oil:     { rig: 32, open: 38, barges: 12, turbine: 9, sailboat: 9 },
+  ice:     { icebergs: 38, open: 30, floes: 26, sailboat: 6 },
+  deep:    { kraken: 19, open: 36, serpent: 15, ghost: 15, jelly: 15 },
+};
+const pickHash = (k) => { let x = Math.imul(k ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
+const plan = ['open'];
+let planZone = '', owed = {};
+export function pieceAt(k) {
+  if (k < 1) return 'open';
+  while (plan.length <= k) {
+    const n = plan.length, zone = zoneAt((n + 0.5) * BEAT), table = ODDS[zone], last = plan[n - 1];
+    if (zone !== planZone) {
+      planZone = zone; owed = {};
+      let first = true;
+      for (const name in table) { owed[name] = first && zone !== 'sea' ? 0.7 : pickHash(n * 31 + name.length * 7 + name.charCodeAt(0)) * 0.5; first = false; }
+    }
+    let best = 'open', top = -1e9, i = 0;
+    for (const name in table) {
+      owed[name] += table[name] / 100;
+      const v = owed[name] + pickHash(n * 13 + ++i) * 0.3;
+      if (name !== last && v > top) { top = v; best = name; }
+    }
+    owed[best] -= 1;
+    plan.push(best);
+  }
+  return plan[k];
+}
 
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -99,6 +143,95 @@ function floeGeometry() {
   ]);
 }
 
+// Sandy island with palms.
+function islandGeometry() {
+  const S = '#ecd9a0', T = '#8a5a2b', G = '#2fa35a', G2 = '#3cbf6c';
+  const p = [cyl(10, 1.4, S, 0, 0.2, 0, 12), cyl(6.5, 1.2, '#f3e3b3', 0.8, 1.2, -0.5, 10), box(3, 1.2, 2.4, '#8d99a6', -5.5, 1.1, 3, 0, 0.5), box(1.8, 0.9, 1.6, '#7d858e', -3.8, 1.0, 4.6, 0, 1.1)];
+  for (const [x, z, h, lean] of [[1.5, -1, 6.5, 0.14], [-1.8, 1.2, 5.2, -0.2], [3.6, 1.8, 4.4, 0.25]]) {
+    for (let i = 0; i < 4; i++) p.push(box(0.5, h / 4 + 0.1, 0.5, T, x + Math.sin(lean) * (i + 0.5) * h / 4, 1.8 + (i + 0.5) * h / 4, z, 0, 0, -lean));
+    const tx = x + Math.sin(lean) * h, ty = 1.8 + h;
+    for (let a = 0; a < 6; a++) p.push(box(3.2, 0.16, 0.8, a % 2 ? G : G2, tx + Math.cos(a * 1.05) * 1.4, ty - 0.15, z + Math.sin(a * 1.05) * 1.4, 0, -a * 1.05, -0.35));
+  }
+  return merged(p);
+}
+// Rocky islet with a striped lighthouse.
+function lighthouseGeometry() {
+  const R = '#7d858e', W = '#f4f4ee', D = '#d83a2e';
+  const p = [cyl(7, 2.2, R, 0, 0.3, 0, 9), box(5, 2, 4, '#6b737c', 3, 1.2, -2, 0, 0.6), cyl(4, 1.6, '#8d99a6', -1, 2, 1, 8)];
+  for (let i = 0; i < 5; i++) p.push(cyl(1.5 - i * 0.12, 2.4, i % 2 ? D : W, -1, 4 + i * 2.4, 1, 10));
+  p.push(cyl(1.7, 0.3, '#2a2e36', -1, 15, 1, 10), cyl(0.9, 1.4, '#ffe08a', -1, 15.8, 1, 8), cyl(1.4, 0.5, D, -1, 16.7, 1, 8));
+  return merged(p);
+}
+// A breaking wave with a surfer on its face. The surfer's nose points toward -Z.
+function surferGeometry() {
+  const K = '#f0c39a', W1 = '#ff6a00', W2 = '#1d4f9e';
+  return merged([
+    box(3.4, 1.5, 12, '#2fa3c9', 2.2, 0.2, 0, 0, 0, 0.5), box(1.4, 0.5, 12, '#ffffff', 3.2, 1.25, 0), box(1.0, 0.4, 9, '#e8f7ff', 2.2, 0.9, 1.5),
+    box(0.6, 0.1, 2.3, '#f4f4ee', 0, 0.55, 0), box(0.6, 0.11, 0.4, W1, 0, 0.555, -0.6),
+    box(0.2, 0.55, 0.22, W2, 0, 0.9, -0.35, 0.25), box(0.2, 0.55, 0.22, W2, 0, 0.9, 0.35, -0.25),
+    box(0.34, 0.6, 0.5, W1, 0, 1.45, 0), box(0.3, 0.3, 0.3, K, 0, 1.92, -0.03),
+    box(0.14, 0.14, 0.6, K, 0, 1.6, -0.5), box(0.14, 0.14, 0.6, K, 0, 1.6, 0.5),
+  ]);
+}
+function sailboatGeometry() {
+  const p = [box(1.8, 0.8, 5.2, '#f4f4ee', 0, 0.3, 0), box(1.4, 0.5, 1.4, '#1d4f9e', 0, 0.7, -3, 0, 0.78), box(1.5, 0.5, 1.6, '#c99258', 0, 0.95, 1.2), box(0.14, 7, 0.14, '#55607a', 0, 4.2, -0.3)];
+  for (let i = 0; i < 6; i++) p.push(box(0.08, 0.95, 3.0 - i * 0.48, '#ffffff', 0, 1.6 + i * 0.95, 0.35 + 1.5 - (3.0 - i * 0.48) / 2));
+  for (let i = 0; i < 4; i++) p.push(box(0.08, 0.95, 1.6 - i * 0.38, '#ff6a00', 0, 1.6 + i * 0.95, -0.5 - (1.6 - i * 0.38) / 2));
+  return merged(p);
+}
+
+// The deep. A kraken's head, nose toward +Z, and one tentacle that stands on the origin.
+function krakenGeometry() {
+  const P = '#8e2f52', P2 = '#b0446c';
+  return merged([
+    cyl(3.4, 2.6, P, 0, 0.6, 0, 9), cyl(2.7, 2.2, P2, 0, 2.6, -0.4, 8), cyl(1.8, 1.6, P, 0, 4.2, -0.9, 7),
+    box(1.0, 1.0, 0.3, '#ffe08a', -1.5, 1.3, 3.1), box(1.0, 1.0, 0.3, '#ffe08a', 1.5, 1.3, 3.1),
+    box(0.3, 0.8, 0.34, '#0c0f14', -1.5, 1.3, 3.14), box(0.3, 0.8, 0.34, '#0c0f14', 1.5, 1.3, 3.14),
+  ]);
+}
+function tentacleGeometry() {
+  const P = '#8e2f52', S = '#f0b3c4', p = [];
+  for (let i = 0; i < 6; i++) {
+    const w = 1.5 - i * 0.2, lean = i * i * 0.07;
+    p.push(box(w, 1.7, w, P, lean, 0.6 + i * 1.6, 0, 0, 0, -i * 0.12));
+    p.push(box(w * 0.5, 0.5, 0.12, S, lean, 0.6 + i * 1.6, w / 2));
+  }
+  return merged(p);
+}
+// One hump of a sea serpent, an arch across X, and its head.
+function humpGeometry() {
+  const G = '#2f8f6a', Y = '#e6d36a', p = [];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 6) * Math.PI;
+    p.push(box(1.6, 1.3, 1.3, i % 2 ? G : '#3aa87e', -Math.cos(a) * 3, Math.sin(a) * 2.6 - 0.5, 0, 0, 0, Math.PI / 2 - a));
+    p.push(box(0.5, 0.5, 0.2, Y, -Math.cos(a) * 3.5, Math.sin(a) * 3.2 - 0.5, 0, 0, 0, Math.PI / 2 - a));
+  }
+  return merged(p);
+}
+function serpentHeadGeometry() {
+  const G = '#2f8f6a';
+  return merged([
+    box(1.4, 5, 1.3, G, 0, 2, 0, 0, 0, -0.2), box(2.6, 1.3, 1.5, '#3aa87e', 1.2, 4.9, 0), box(1.6, 0.4, 1.3, G, 1.9, 4.1, 0, 0, 0, -0.25),
+    box(0.3, 0.3, 1.56, '#ffe08a', 1.5, 5.2, 0), box(0.5, 0.9, 0.2, '#e6d36a', -0.3, 5.9, 0), box(0.5, 0.7, 0.2, '#e6d36a', -0.9, 5.3, 0),
+  ]);
+}
+// A wreck that still sails: dark hull, torn grey sails, bow toward -Z.
+function ghostShipGeometry() {
+  const H = '#2b2f3a', H2 = '#3a3f4c', S = '#aeb9b4', p = [
+    box(3.4, 2.2, 12, H, 0, 0.6, 0), box(2.6, 1.6, 2.6, H2, 0, 1.3, -6.6, 0, 0.78), box(3.8, 2.4, 3, H2, 0, 2.6, 4.8),
+    box(0.3, 13, 0.3, H, 0, 8, -1.5), box(0.26, 10, 0.26, H, 0, 6.5, 3), box(0.2, 0.2, 5, H, 0, 2.6, -8.4, 0.3),
+  ];
+  for (const [z, y, w, h] of [[-1.5, 11, 6, 2.4], [-1.5, 8, 7, 2.6], [-1.5, 5.2, 4.5, 1.8], [3, 9, 5, 2.2], [3, 6.2, 5.6, 2.4]]) {
+    p.push(box(w * 0.55, h, 0.1, S, -w * 0.2, y, z + 0.2), box(w * 0.3, h * 0.6, 0.1, S, w * 0.3, y + h * 0.2, z + 0.2));
+  }
+  return merged(p);
+}
+function jellyGeometry() {
+  const p = [cyl(0.7, 0.5, '#ffffff', 0, 0.3, 0, 8), cyl(0.45, 0.3, '#ffffff', 0, 0.65, 0, 8)];
+  for (let i = 0; i < 4; i++) p.push(box(0.1, 1.3, 0.1, '#ffffff', Math.cos(i * 1.57) * 0.4, -0.55, Math.sin(i * 1.57) * 0.4));
+  return merged(p);
+}
+
 // Blocky whale, nose toward +X, about 13 m long.
 function whaleGeometry() {
   const D = '#44719f', L = '#eef4f8';
@@ -118,7 +251,7 @@ function dolphinGeometry() {
   ]);
 }
 
-const SOLAR_N = 14, SOLAR_GAP = 15, WIND_N = 6, WIND_GAP = 42;
+const WINDOW = 9;        // beats kept on screen: one behind the bot, eight ahead
 const TINTS = ['#d8452f', '#2f7fd6', '#2fa35a', '#ff8a1f', '#f4f4ee', '#8a5ad6'].map((c) => new THREE.Color(c));
 
 export class Scenery {
@@ -133,35 +266,68 @@ export class Scenery {
       scene.add(m);
       return m;
     };
-    this.solar = inst(solarGeometry(), vcMaterial, SOLAR_N);
-    this.solar.receiveShadow = true;
-    this.towers = inst(towerGeometry(), vcMaterial, WIND_N);
-    this.rotors = inst(rotorGeometry(), vcMaterial, WIND_N);
     this.lightMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
-    this.lights = inst(new THREE.SphereGeometry(0.4, 8, 6), this.lightMat, WIND_N);
-
-    // Biome props. Each kind sits in numbered slots along the route and shows only inside its zone.
     this.flameMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f });
-    this.props = [
-      { zone: 'harbour', gap: 14, mesh: inst(bargeGeometry(), vcMaterial, 12), tint: true,
-        at: (k, t, o) => { o.x = (k % 2 ? -1 : 1) * (11 + hash(k) * 7); o.y = WATER_Y + Math.sin(t * 1.2 + k) * 0.06; o.ry = (hash(k + 2) - 0.5) * 0.3; o.s = 1; } },
-      { zone: 'harbour', gap: 75, mesh: inst(gantryGeometry(), vcMaterial, 4),
-        at: (k, t, o) => { const side = k % 2 ? -1 : 1; o.x = side * 22; o.y = WATER_Y; o.ry = side > 0 ? Math.PI : 0; o.s = 1; } },
-      { zone: 'oil', gap: 120, mesh: inst(rigGeometry(), vcMaterial, 3),
-        at: (k, t, o) => { const side = k % 2 ? -1 : 1; o.x = side * (30 + hash(k) * 14); o.y = WATER_Y - 1; o.ry = side > 0 ? Math.PI : 0; o.s = 1.25; } },
-      { zone: 'oil', gap: 120, mesh: inst(new THREE.ConeGeometry(1.1, 4.2, 6), this.flameMat, 3),
-        at: (k, t, o) => { const side = k % 2 ? -1 : 1; o.x = side * (30 + hash(k) * 14) - side * 18; o.y = WATER_Y + 18.2 + Math.sin(t * 17 + k) * 0.2; o.z = -side * 5; o.ry = t * 3; o.s = 1 + Math.sin(t * 23 + k) * 0.12; } },
-      { zone: 'ice', gap: 17, mesh: inst(icebergGeometry(), vcMaterial, 12),
-        at: (k, t, o) => { o.x = (k % 2 ? -1 : 1) * (13 + hash(k) * 34); o.y = WATER_Y - 0.6 + Math.sin(t * 0.7 + k) * 0.1; o.ry = hash(k + 4) * 6; o.s = 0.8 + hash(k + 8) * 1.6; } },
-      { zone: 'ice', gap: 23, mesh: inst(floeGeometry(), vcMaterial, 9),
-        at: (k, t, o) => { const side = k % 2 ? -1 : 1; o.x = side * (6.3 + hash(k + 1) * 2.4); o.y = WATER_Y + 0.05 + Math.sin(t * 1.3 + k) * 0.05; o.ry = -side * (1.2 + Math.sin(t * 0.8 + k) * 0.25); o.s = 1; } },
+    this.jellyMat = new THREE.MeshBasicMaterial({ color: 0x66e0ff });
+    const sd = (k, j = 0) => ((k + j) % 2 ? -1 : 1);            // which side of the walkway
+    const windX = (k, j) => sd(k, j) * (24 + hash(k * 2 + j + 3) * 28);
+    const rigX = (k) => sd(k) * (30 + hash(k) * 14);
+    const krakenX = (k) => sd(k) * (20 + hash(k + 3) * 7);
+    // Each kind draws one piece: `per` copies in every beat that holds that piece. at() gives copy j of
+    // beat k its place: o.x and o.y in the world, o.z along the route from the middle of the beat.
+    this.kinds = [
+      { piece: 'solar', per: 3, geo: solarGeometry(), shadow: true,
+        at: (k, j, t, o) => { const ph = hash(k * 3 + j + 0.5) * 6; o.x = sd(k, j) * (15.5 + hash(k * 3 + j) * 8 + (j === 2 ? 22 : 0)); o.y = WATER_Y + 0.22 + Math.sin(t * 1.1 + ph) * 0.05;
+          o.z = (j - 1) * 12; o.ry = hash(k + j + 9) * 3; o.rx = Math.sin(t * 0.9 + ph) * 0.012; o.rz = Math.cos(t * 0.8 + ph) * 0.012; } },
+      { piece: 'turbine', per: 2, geo: towerGeometry(),
+        at: (k, j, t, o) => { o.x = windX(k, j); o.y = WATER_Y - 0.4; o.z = j * 18 - 9; } },
+      { piece: 'turbine', per: 2, geo: rotorGeometry(),
+        at: (k, j, t, o) => { o.x = windX(k, j); o.y = WATER_Y + 26; o.z = j * 18 - 9 + 2.3; o.rz = t * (0.9 + hash(k + j) * 0.5) + k; } },
+      { piece: 'turbine', per: 2, geo: new THREE.SphereGeometry(0.4, 8, 6), mat: this.lightMat,
+        at: (k, j, t, o) => { o.x = windX(k, j); o.y = WATER_Y + 27.4; o.z = j * 18 - 9; } },
+      { piece: 'island', per: 1, geo: islandGeometry(),
+        at: (k, j, t, o) => { o.x = sd(k) * (26 + hash(k + 11) * 22); o.y = WATER_Y - 0.5; o.ry = hash(k + 1) * 6; o.s = 0.9 + hash(k + 2) * 0.5; } },
+      { piece: 'lighthouse', per: 1, geo: lighthouseGeometry(),
+        at: (k, j, t, o) => { o.x = sd(k) * (30 + hash(k + 21) * 24); o.y = WATER_Y - 0.6; o.ry = hash(k + 5) * 6; } },
+      { piece: 'surfer', per: 1, geo: surferGeometry(),
+        at: (k, j, t, o) => { const side = sd(k); o.x = side * (9.5 + hash(k + 31) * 3 + Math.sin(t * 0.9 + k) * 1.2); o.y = WATER_Y + 0.15 + Math.sin(t * 2.1 + k) * 0.12;
+          o.z = Math.sin(t * 0.5 + k) * 6; o.ry = side > 0 ? 0 : Math.PI; } },
+      { piece: 'sailboat', per: 1, geo: sailboatGeometry(),
+        at: (k, j, t, o) => { o.x = sd(k) * (15 + hash(k + 41) * 20); o.y = WATER_Y + Math.sin(t * 1.3 + k) * 0.1; o.ry = (hash(k + 6) - 0.5) * 1.2; o.rz = Math.sin(t * 1.1 + k) * 0.05; } },
+      { piece: 'barges', per: 3, geo: bargeGeometry(), tint: true,
+        at: (k, j, t, o) => { o.x = sd(k, j) * (11 + hash(k * 3 + j) * 7); o.y = WATER_Y + Math.sin(t * 1.2 + k + j) * 0.06; o.z = (j - 1) * 13; o.ry = (hash(k * 3 + j + 2) - 0.5) * 0.3; } },
+      { piece: 'crane', per: 1, geo: gantryGeometry(),
+        at: (k, j, t, o) => { const side = sd(k); o.x = side * 22; o.y = WATER_Y; o.ry = side > 0 ? Math.PI : 0; } },
+      { piece: 'rig', per: 1, geo: rigGeometry(),
+        at: (k, j, t, o) => { const side = sd(k); o.x = rigX(k); o.y = WATER_Y - 1; o.ry = side > 0 ? Math.PI : 0; o.s = 1.25; } },
+      { piece: 'rig', per: 1, geo: new THREE.ConeGeometry(1.1, 4.2, 6), mat: this.flameMat,
+        at: (k, j, t, o) => { const side = sd(k); o.x = rigX(k) - side * 18; o.y = WATER_Y + 18.2 + Math.sin(t * 17 + k) * 0.2; o.z = -side * 5; o.ry = t * 3; o.s = 1 + Math.sin(t * 23 + k) * 0.12; } },
+      { piece: 'icebergs', per: 3, geo: icebergGeometry(),
+        at: (k, j, t, o) => { const h = k * 3 + j; o.x = sd(k, j) * (13 + hash(h) * 34); o.y = WATER_Y - 0.6 + Math.sin(t * 0.7 + h) * 0.1; o.z = (j - 1) * 13; o.ry = hash(h + 4) * 6; o.s = 0.8 + hash(h + 8) * 1.6; } },
+      { piece: 'floes', per: 2, geo: floeGeometry(),
+        at: (k, j, t, o) => { const side = sd(k, j), h = k * 2 + j; o.x = side * (6.3 + hash(h + 1) * 2.4); o.y = WATER_Y + 0.05 + Math.sin(t * 1.3 + h) * 0.05; o.z = j * 20 - 10; o.ry = -side * (1.2 + Math.sin(t * 0.8 + h) * 0.25); } },
+      { piece: 'kraken', per: 1, geo: krakenGeometry(),
+        at: (k, j, t, o) => { const side = sd(k); o.x = krakenX(k); o.y = WATER_Y - 1.2 + Math.sin(t * 0.8 + k) * 0.5; o.ry = -side * 1.2; o.s = 1.5; } },
+      { piece: 'kraken', per: 4, geo: tentacleGeometry(),
+        at: (k, j, t, o) => { const side = sd(k), a = j * 1.57 + 0.6, r = j % 2 ? 5 : 8.5; o.x = krakenX(k) - side * Math.abs(Math.cos(a)) * r; o.z = Math.sin(a) * (r + 3);
+          o.y = WATER_Y - 2.4 + Math.sin(t * 1.1 + j * 1.7 + k) * 1.3; o.ry = (side > 0 ? Math.PI : 0) + Math.sin(a) * 0.7; o.rz = Math.sin(t * 1.5 + j * 2.1 + k) * 0.22; o.rx = Math.cos(t * 1.2 + j + k) * 0.18; o.s = 1 + hash(k + j) * 0.5; } },
+      { piece: 'serpent', per: 4, geo: humpGeometry(),
+        at: (k, j, t, o) => { o.x = sd(k) * (13 + hash(k + 51) * 8); o.z = j * 6.5 - 6; o.y = WATER_Y - 0.6 + Math.sin(t * 1.8 + j * 1.3 + k) * 0.9; o.ry = Math.PI / 2; o.s = 1.1 - j * 0.12; } },
+      { piece: 'serpent', per: 1, geo: serpentHeadGeometry(),
+        at: (k, j, t, o) => { o.x = sd(k) * (13 + hash(k + 51) * 8); o.z = -12.5; o.y = WATER_Y - 1.4 + Math.sin(t * 1.8 - 1.3 + k) * 0.7; o.ry = Math.PI / 2; o.rx = Math.sin(t * 0.9 + k) * 0.12; o.s = 1.15; } },
+      { piece: 'ghost', per: 1, geo: ghostShipGeometry(),
+        at: (k, j, t, o) => { o.x = sd(k) * (19 + hash(k + 61) * 16); o.y = WATER_Y - 0.9 + Math.sin(t * 0.7 + k) * 0.25; o.ry = (hash(k + 7) - 0.5) * 1.4; o.rz = 0.14 + Math.sin(t * 0.6 + k) * 0.06; o.rx = Math.sin(t * 0.5 + k) * 0.04; } },
+      { piece: 'jelly', per: 5, geo: jellyGeometry(), mat: this.jellyMat,
+        at: (k, j, t, o) => { const h = k * 5 + j; o.x = sd(k, j) * (5.6 + hash(h) * 9); o.z = (j - 2) * 7 + hash(h + 2) * 4; o.y = WATER_Y + 1.6 + hash(h + 4) * 3 + Math.sin(t * 1.4 + h) * 0.6;
+          o.ry = t * 0.4 + h; o.s = (0.8 + hash(h + 6) * 0.9) * (1 + Math.sin(t * 2.8 + h) * 0.1); } },
     ];
-    for (const p of this.props) {
-      p.n = p.mesh.count;
-      p.mesh.castShadow = false;
-      if (p.tint) for (let i = 0; i < p.n; i++) p.mesh.setColorAt(i, TINTS[0]);
+    for (const p of this.kinds) {
+      p.mesh = inst(p.geo, p.mat || vcMaterial, p.per * WINDOW);
+      p.mesh.receiveShadow = !!p.shadow;
+      if (p.tint) for (let i = 0; i < p.mesh.count; i++) p.mesh.setColorAt(i, TINTS[0]);
     }
-    this._o = { x: 0, y: 0, z: 0, ry: 0, s: 1 };
+    this._o = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 1 };
+    this._pieces = new Array(WINDOW);
 
     this.whale = new THREE.Group();
     this.whalePitch = new THREE.Group();
@@ -223,55 +389,30 @@ export class Scenery {
     const { dt, playerZ, distance, t } = c;
     this.zone = zoneAt(distance);
 
-    // Solar islands and turbines sit in numbered slots along the route; a slot shows only inside its zone.
-    let k0 = Math.floor((distance - 30) / SOLAR_GAP);
-    for (let i = 0; i < SOLAR_N; i++) {
-      const k = k0 + i, d = k * SOLAR_GAP;
-      if (k < 0 || zoneAt(d) !== 'solar' || zoneAt(d + 12) !== 'solar' || zoneAt(d - 12) !== 'solar') { this.solar.setMatrixAt(i, this._zero); continue; }
-      const side = k % 2 ? -1 : 1, x = side * (15.5 + hash(k) * 9 + (k % 4 < 2 ? 0 : 21));
-      const ph = hash(k + 0.5) * 6;
-      this._e.set(Math.sin(t * 0.9 + ph) * 0.012, hash(k + 9) * 3, Math.cos(t * 0.8 + ph) * 0.012);
-      this._v.set(x, WATER_Y + 0.22 + Math.sin(t * 1.1 + ph) * 0.05, -d);
-      this.solar.setMatrixAt(i, this._m.compose(this._v, this._q.setFromEuler(this._e), this._s));
-    }
-    this.solar.instanceMatrix.needsUpdate = true;
-
-    k0 = Math.floor((distance - 30) / WIND_GAP);
-    for (let i = 0; i < WIND_N; i++) {
-      const k = k0 + i, d = k * WIND_GAP;
-      if (k < 0 || zoneAt(d) !== 'wind') {
-        for (const m of [this.towers, this.rotors, this.lights]) m.setMatrixAt(i, this._zero);
-        continue;
-      }
-      const side = k % 2 ? -1 : 1, x = side * (24 + hash(k + 3) * 30);
-      this._v.set(x, WATER_Y - 0.4, -d);
-      this.towers.setMatrixAt(i, this._m.compose(this._v, this._q.identity(), this._s));
-      this._v.set(x, WATER_Y + 26, -d + 2.3);
-      this.rotors.setMatrixAt(i, this._m.compose(this._v, this._q.setFromEuler(this._e.set(0, 0, t * (0.9 + hash(k) * 0.5) + k)), this._s));
-      this._v.set(x, WATER_Y + 27.4, -d);
-      this.lights.setMatrixAt(i, this._m.compose(this._v, this._q.identity(), this._s));
-    }
-    for (const m of [this.towers, this.rotors, this.lights]) m.instanceMatrix.needsUpdate = true;
-    const blink = Math.sin(t * 3.2) > 0.2 ? 1 : 0.12;
-    this.lightMat.color.setRGB(1, 0.16, 0.1).multiplyScalar((0.6 + c.night * 5) * blink);
-
-    for (const p of this.props) {
-      const first = Math.floor((distance - 40) / p.gap), o = this._o;
-      for (let i = 0; i < p.n; i++) {
-        // Each slot keeps the same instance number as it comes closer, so tints stay put.
-        const k = first + ((i - first) % p.n + p.n) % p.n, d = k * p.gap;
-        if (k < 1 || zoneAt(d) !== p.zone || zoneAt(d + 14) !== p.zone || zoneAt(d - 14) !== p.zone) { p.mesh.setMatrixAt(i, this._zero); continue; }
-        o.z = 0;
-        p.at(k, t, o);
-        this._v.set(o.x, o.y, -d + o.z);
-        this._e.set(0, o.ry, 0);
-        p.mesh.setMatrixAt(i, this._m.compose(this._v, this._q.setFromEuler(this._e), this._s2.setScalar(o.s)));
-        if (p.tint) p.mesh.setColorAt(i, TINTS[Math.floor(hash(k + 5) * TINTS.length)]);
+    // Draw the pieces of the beats around the bot. A beat keeps its instance numbers as it comes
+    // closer, so tints stay put.
+    const first = Math.floor(distance / BEAT) - 1, o = this._o;
+    for (let w = 0; w < WINDOW; w++) this._pieces[w] = pieceAt(first + w);
+    for (const p of this.kinds) {
+      for (let w = 0; w < WINDOW; w++) {
+        const k = first + w, base = (((k % WINDOW) + WINDOW) % WINDOW) * p.per;
+        if (this._pieces[w] !== p.piece) { for (let j = 0; j < p.per; j++) p.mesh.setMatrixAt(base + j, this._zero); continue; }
+        for (let j = 0; j < p.per; j++) {
+          o.z = 0; o.rx = 0; o.ry = 0; o.rz = 0; o.s = 1;
+          p.at(k, j, t, o);
+          this._v.set(o.x, o.y, -(k + 0.5) * BEAT + o.z);
+          this._e.set(o.rx, o.ry, o.rz);
+          p.mesh.setMatrixAt(base + j, this._m.compose(this._v, this._q.setFromEuler(this._e), this._s2.setScalar(o.s)));
+          if (p.tint) p.mesh.setColorAt(base + j, TINTS[Math.floor(hash(k * 3 + j + 5) * TINTS.length)]);
+        }
       }
       p.mesh.instanceMatrix.needsUpdate = true;
       if (p.tint && p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
     }
+    const blink = Math.sin(t * 3.2) > 0.2 ? 1 : 0.12;
+    this.lightMat.color.setRGB(1, 0.16, 0.1).multiplyScalar((0.6 + c.night * 5) * blink);
     this.flameMat.color.setRGB(1, 0.5, 0.1).multiplyScalar(2.6 + c.night * 2.5 + Math.sin(t * 31) * 0.5);
+    this.jellyMat.color.setRGB(0.35, 0.9, 1).multiplyScalar(1.3 + c.night * 2.2 + Math.sin(t * 2.8) * 0.3);
 
     // Whale
     const w = this.w;
