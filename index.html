@@ -82,8 +82,7 @@
       <h2>Choose a skin</h2>
       <div id="skins" class="skins"></div>
       <p id="menuMsg" class="menumsg"></p>
-      <h2>Difficulty</h2>
-      <div id="diffs" class="diffs" role="group" aria-label="Difficulty"></div>
+      <div id="diffs" hidden></div>
       <div class="buttons">
         <button id="playBtn" class="primary">Play</button>
         <button id="dailyBtn" class="daily">Daily Run<small id="dailyInfo"></small></button>
@@ -97,7 +96,7 @@
       </div>
       <h2>Missions</h2>
       <ul id="menuMissions" class="missions"></ul>
-      <p class="best">Best score (<span id="menuDiff">Medium</span>): <span id="menuBest">0</span></p>
+      <p class="best">Best score<span id="menuDiff" hidden></span>: <span id="menuBest">0</span></p>
       <p class="help desktop-only">← → or A D: change lane · ↑ W Space: jump · ↓ S: slide · P or Esc: pause</p>
       <p class="help touch-only">Swipe left or right to change lane, up to jump, down to slide.</p>
     </div>
@@ -125,7 +124,7 @@
         <dt>Coins</dt><dd id="finalCoins">0</dd>
         <dt>Coin bank</dt><dd id="finalBank">0</dd>
         <dt>Best</dt><dd id="finalBest">0</dd>
-        <dt>Difficulty</dt><dd id="finalDiff">Medium</dd>
+        <dt>Mode</dt><dd id="finalDiff">Endless</dd>
       </dl>
       <div id="overNotes" class="notes"></div>
       <div id="worldBox" class="world hidden">
@@ -194,7 +193,7 @@
         <button class="diff" data-kind="week">This week</button>
         <button class="diff" data-kind="daily">Daily Run</button>
       </div>
-      <div id="boardDiffs" class="diffs" role="group" aria-label="Difficulty"></div>
+      <div id="boardDiffs" hidden></div>
       <p id="boardMsg" class="help"></p>
       <ol id="boardList" class="board"></ol>
       <p id="boardMe" class="help"></p>
@@ -252,6 +251,38 @@
 
   <div id="updateBar" class="updatebar hidden"><span>A new version is ready.</span><button id="updateBtn" class="primary">Update now</button></div>
 
+  <!-- Safety net. If the game has not reached the menu after 12 s, or it stops with an error while
+       loading, say so on the loading card and offer Repair: it drops the offline copy and the service
+       worker and loads the game again from the network. Saved progress (localStorage) is not touched. -->
+  <script>
+    (function () {
+      var errs = [], late = false;
+      function note(m) { if (errs.length < 3) errs.push(String(m).slice(0, 160)); if (late && stuck()) show(); }
+      function stuck() { var l = document.getElementById('loading'); return l && l.classList.contains('show'); }
+      function show() {
+        var t = document.getElementById('loadText');
+        if (!t || document.getElementById('repairBtn')) { if (t && errs.length) t.firstChild.textContent = 'The game did not start. ' + errs.join(' | ') + ' '; return; }
+        t.textContent = (errs.length ? 'The game did not start. ' + errs.join(' | ') : 'Still loading… If this stays, press Repair.') + ' ';
+        var b = document.createElement('button');
+        b.id = 'repairBtn'; b.textContent = 'Repair'; b.style.cssText = 'display:block;margin:12px auto 0;touch-action:manipulation';
+        b.onclick = function () {
+          b.disabled = true; b.textContent = 'Repairing…';
+          var done = function () { location.reload(); };
+          var jobs = [];
+          try {
+            if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+            if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('buoy-runner-') === 0; }).map(function (k) { return caches.delete(k); })); }));
+          } catch (e) { /* go on to the reload */ }
+          Promise.all(jobs).then(done, done);
+          setTimeout(done, 4000);
+        };
+        t.appendChild(b);
+      }
+      window.addEventListener('error', function (e) { note(e.message || (e.target && e.target.src ? 'Could not load ' + e.target.src.split('/').pop() : 'error')); }, true);
+      window.addEventListener('unhandledrejection', function (e) { note(e.reason && e.reason.message ? e.reason.message : e.reason); });
+      setTimeout(function () { late = true; if (stuck()) show(); }, 12000);
+    })();
+  </script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

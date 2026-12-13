@@ -29,8 +29,7 @@ const DEBUG = params.has('debug');
 let challenge = null;
 {
   const seed = Number(params.get('seed')) >>> 0, score = Math.floor(Number(params.get('score')) || 0);
-  const dk = params.get('diff');
-  if (seed && DIFFICULTY[dk]) challenge = { seed, diff: dk, score };
+  if (seed) challenge = { seed, diff: 'medium', score };      // links from before v38 named a difficulty; there is one now
   if (params.has('seed')) {
     params.delete('seed'); params.delete('diff'); params.delete('score');
     const q = params.toString();
@@ -258,7 +257,7 @@ const g = {
   distance: 0, score: 0, coins: 0, speed: 0, t: 0, real: 0, stage: 0, shake: 0,
   timeScale: 1, introT: 0, dyingT: 0, overT: 0, isBest: false, bestAnnounced: false, best: 0,
   nextMilestone: MILESTONE_EVERY, swoop: null, swoopPending: 0, lastNear: -9, swoops: 0, nearMisses: 0,
-  diffKey: DIFFICULTY[store.get(STORE.difficulty)] ? store.get(STORE.difficulty) : 'medium',
+  diffKey: 'medium',
   skin: SKINS.includes(store.get(STORE.skin)) && skins.owned(store.get(STORE.skin)) ? store.get(STORE.skin) : SKINS[0],
   lives: 0,
   powers: { speed: 0, shield: 0, magnet: 0, double: 0 },
@@ -278,7 +277,8 @@ function runLater() {
 }
 pwa.setAudioMode(!!settings.loud);
 const bestKey = () => STORE.best + '.' + (g.runDiffKey || g.diffKey);
-const getBest = () => Number(store.get(bestKey(), 0)) || 0;
+// A best score made on the old Hard setting still counts; Hard was the harder game.
+const getBest = () => Math.max(Number(store.get(bestKey(), 0)) || 0, g.runDiffKey === 'tutorial' ? 0 : Number(store.get(STORE.best + '.hard', 0)) || 0);
 
 // Milestone camera swoops need an empty stretch of track, so no obstacles spawn there.
 function quietZone(d) {
@@ -555,21 +555,8 @@ for (const s of SKINS) {
   b.onclick = () => tapSkin(s);
   $('skins').appendChild(b);
 }
-for (const [k, d] of Object.entries(DIFFICULTY)) {
-  const b = document.createElement('button');
-  b.className = 'diff';
-  b.dataset.diff = k;
-  b.textContent = d.label;
-  b.onclick = () => { audio.unlock(); audio.click(); selectDiff(k); };
-  $('diffs').appendChild(b);
-}
-function selectDiff(k) {
-  g.diffKey = k;
-  store.set(STORE.difficulty, k);
-  refreshMenu();
-}
+function selectDiff() {}      // kept for old test hooks: there is one difficulty now
 function refreshMenu() {
-  for (const b of $('diffs').children) b.classList.toggle('selected', b.dataset.diff === g.diffKey);
   $('menuBest').textContent = getBest();
   $('menuDiff').textContent = diff().label;
   $('menuBank').textContent = bank.get();
@@ -579,7 +566,7 @@ function refreshMenu() {
   renderMissions($('menuMissions'));
   $('trophyInfo').textContent = `${Object.keys(trophies.got()).length} of ${TROPHIES.length}`;
   $('challengeBox').classList.toggle('hidden', !challenge);
-  if (challenge) $('challengeText').textContent = `Beat ${challenge.score} on ${DIFFICULTY[challenge.diff].label}, on your friend's exact course.`;
+  if (challenge) $('challengeText').textContent = `Beat ${challenge.score} on your friend's exact course.`;
   $('playBtn').textContent = challenge ? 'Play challenge' : 'Play';
   $('boardBtn').classList.toggle('hidden', !board.enabled());
 }
@@ -1055,7 +1042,7 @@ function postWorld() {
   box.classList.add('hidden');
   if (!board.enabled() || !g.ticket || g.mode === 'tutorial' || g.score < 1) return;
   const run = { score: g.score, distance: g.distance, coins: g.coins, secs: g.runSecs };
-  const ticket = g.ticket, label = g.mode === 'daily' ? "today's Daily Run" : diff().label;
+  const ticket = g.ticket, label = g.mode === 'daily' ? "today's Daily Run" : 'the world board';
   g.ticket = null;
   box.classList.remove('hidden');
   const send = async () => {
@@ -1088,20 +1075,10 @@ $('nameBtn').onclick = () => { audio.click(); if (saveName($('nameInput'), $('wo
 for (const id of ['nameInput', 'nameInput2']) $(id).addEventListener('keydown', (e) => e.stopPropagation());   // typing a name must not steer the game
 
 const boardView = { kind: 'all', diff: 'medium' };
-for (const [k, d] of Object.entries(DIFFICULTY)) {
-  const b = document.createElement('button');
-  b.className = 'diff';
-  b.dataset.diff = k;
-  b.textContent = d.label;
-  b.onclick = () => { audio.click(); boardView.diff = k; loadBoard(); };
-  $('boardDiffs').appendChild(b);
-}
 for (const b of $('boardTabs').children) b.onclick = () => { audio.click(); boardView.kind = b.dataset.kind; loadBoard(); };
 let boardReq = 0;
 async function loadBoard() {
   for (const b of $('boardTabs').children) b.classList.toggle('selected', b.dataset.kind === boardView.kind);
-  for (const b of $('boardDiffs').children) b.classList.toggle('selected', b.dataset.diff === boardView.diff);
-  $('boardDiffs').classList.toggle('hidden', boardView.kind === 'daily');
   const list = $('boardList'), req = ++boardReq;
   list.innerHTML = '';
   $('boardMe').textContent = '';
@@ -1121,16 +1098,6 @@ async function loadBoard() {
       list.appendChild(li);
     }
     if (r.me && r.me.rank > r.rows.length) $('boardMe').textContent = `You: #${r.me.rank} with ${r.me.score}`;
-    // Each difficulty has its own board. Show how many scores each one holds, so nobody looks for a
-    // friend on the wrong one.
-    if (boardView.kind !== 'daily') {
-      const kind = boardView.kind;
-      for (const b of $('boardDiffs').children) {
-        board.top(kind, b.dataset.diff).then((x) => {
-          if (req === boardReq) b.textContent = `${DIFFICULTY[b.dataset.diff].label} (${x.rows.length >= 50 ? '50+' : x.rows.length})`;
-        }).catch(() => {});
-      }
-    }
   } catch {
     if (req === boardReq) $('boardMsg').textContent = 'Leaderboard not reachable. Check your connection.';
   }
@@ -1151,7 +1118,7 @@ async function shareRun() {
   url.searchParams.set('seed', String(g.seed));
   url.searchParams.set('diff', g.runDiffKey || g.diffKey);
   url.searchParams.set('score', String(Math.floor(g.score)));
-  const text = `I scored ${Math.floor(g.score)} on Buoy Runner (${diff().label}). Same course, can you beat it?`;
+  const text = `I scored ${Math.floor(g.score)} on Buoy Runner. Same course, can you beat it?`;
   try {
     if (navigator.share) { await navigator.share({ title: 'Buoy Runner challenge', text, url: url.href }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
