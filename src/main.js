@@ -292,7 +292,7 @@ function quietZone(d) {
 const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
-  $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying'].includes(g.state));
+  $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying', 'revive'].includes(g.state));
 }
 function setState(s, screen) {
   g.state = s;
@@ -306,7 +306,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0 });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0 });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -394,6 +394,40 @@ function pause(on) {
     audio.setPaused(false);
   }
 }
+
+// ---------- revive: pay coins from the bank to get up and keep the run going ----------
+// Twice a run at most, dearer the second time. The Yes button is dead for the first moment, so a
+// swipe still in the air when the card opens cannot buy by accident.
+const REVIVE = { price: [250, 600], time: 5, guard: 0.7 };
+const canRevive = () => g.mode !== 'tutorial' && g.revives < REVIVE.price.length && bank.get() >= REVIVE.price[g.revives];
+function offerRevive() {
+  const price = REVIVE.price[g.revives];
+  g.state = 'revive';
+  g.reviveT = REVIVE.time;
+  $('reviveText').textContent = `Keep going? You have 🪙 ${bank.get()}.`;
+  $('reviveYes').textContent = `Continue for 🪙 ${price}`;
+  $('reviveYes').disabled = true;
+  $('revive').classList.remove('hidden');
+}
+function endRevive(yes) {
+  if (g.state !== 'revive') return;
+  $('revive').classList.add('hidden');
+  if (!yes || !bank.spend(REVIVE.price[g.revives])) { gameOver(); return; }
+  g.revives++;
+  player.dead = false;
+  player.y = 0; player.vy = 0; player.grounded = true;
+  player.root.rotation.x = 0;
+  spawner.clearNear(player.z, 45);
+  g.powers.shield = Math.max(g.powers.shield, 3);
+  g.shake = Math.max(g.shake, 0.3);
+  g.state = 'playing';
+  buzz(40);
+  audio.newBest();
+  toast('Back on your feet!', 1.6);
+  particles.burst(player.x, 1, player.z - 0.5, 18, '#ffd23f', { speed: 4, up: 6, size: 0.14 });
+}
+$('reviveYes').onclick = () => endRevive(true);
+$('reviveNo').onclick = () => { audio.click(); endRevive(false); };
 
 function gameOver() {
   checkMissions(true);
@@ -1136,7 +1170,7 @@ function updateCamera(dt) {
   let target = RIG_CHASE, k = 10;
   if (IDLE_STATES.has(st) || st === 'loading') { target = rigFront(); k = 3; }
   else if (st === 'intro') { target = g.introT < 0.7 ? rigFront() : RIG_CHASE; k = 3.4; }
-  else if (st === 'dying' || st === 'over') {
+  else if (st === 'dying' || st === 'revive' || st === 'over') {
     target = camera.aspect < 0.8 ? RIG_OVER_TALL : RIG_OVER;
     k = settings.reduceMotion ? 40 : 2.2;
   } else if (g.swoop) { target = g.swoop.t < g.swoop.dur * 0.55 ? RIG_SWOOP : RIG_CHASE; k = 4.5; }
@@ -1271,7 +1305,13 @@ function update(rawDt) {
     player.z -= g.speed * dt * 0.3;
     player.root.rotation.x = Math.min(1.2, player.root.rotation.x + dt * 5);  // knocked onto its back
     player.update(dt, 0, 'dead', g.powers, g.t);
-    if (g.dyingT >= (settings.reduceMotion ? 0.6 : 1.0)) gameOver();
+    if (g.dyingT >= (settings.reduceMotion ? 0.6 : 1.0)) { if (canRevive()) offerRevive(); else gameOver(); }
+  } else if (g.state === 'revive') {
+    g.reviveT -= rawDt;
+    player.update(rawDt, 0, 'dizzy', g.powers, g.real);
+    $('reviveFill').style.width = Math.max(0, 100 * g.reviveT / REVIVE.time).toFixed(1) + '%';
+    if (g.reviveT < REVIVE.time - REVIVE.guard) $('reviveYes').disabled = false;
+    if (g.reviveT <= 0) endRevive(false);
   } else if (g.state === 'over') {
     g.overT += rawDt;
     player.root.rotation.x *= Math.exp(-rawDt * 5);                         // gets back up
@@ -1317,7 +1357,7 @@ function update(rawDt) {
   pu.uFrost.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.snow, g.zone === 'ice' && g.state !== 'menu' ? 1 : 0)) - pu.uFrost.value) * Math.min(1, rawDt * 0.45);
   pu.uRadial.value += ((g.powers.speed > 0 && g.state === 'playing' && !settings.reduceMotion ? 1 : 0) - pu.uRadial.value) * Math.min(1, rawDt * 6);
   pu.uFlash.value = weather.flash * 0.25;
-  const sat = g.state === 'dying' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;
+  const sat = g.state === 'dying' || g.state === 'revive' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;
   pu.uSaturation.value += (sat - pu.uSaturation.value) * Math.min(1, rawDt * 6);
   updateResolution(rawDt);
   updateBend(g.distance, player.z, settings.reduceMotion ? 0.35 : 1);
@@ -1332,7 +1372,7 @@ const RES = { heavy: 0.8, min: 0.7, slowMs: 18.5, fastMs: 15.5 };
 const res = { ft: 16.7, govern: 1, t: 0 };
 function updateResolution(rawDt) {
   if (Q().low || settings.graphics === 'sharp') { post.scale = 1; return; }
-  const live = g.state === 'playing' || g.state === 'dying' || g.state === 'intro';
+  const live = g.state === 'playing' || g.state === 'dying' || g.state === 'intro' || g.state === 'revive';
   g.heavyT = Math.max(0, (g.heavyT || 0) - rawDt);
   if (!live) { res.govern = 1; res.t = 0; post.scale = 1; return; }
   res.ft += (rawDt * 1000 - res.ft) * 0.1;
