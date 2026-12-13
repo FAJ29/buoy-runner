@@ -247,7 +247,7 @@ export const TROPHIES = [
   { id: 'life', icon: '🛟', name: 'Second wind', text: 'Get saved by a life ring', reward: 40, test: (s, r) => r.lifeSaves >= 1 },
   { id: 'boss', icon: '🚁', name: 'Drone down', text: 'Outlast the rogue drone', reward: 100, test: (s, r) => r.bosses >= 1 },
   { id: 'boss5', icon: '🛡', name: 'Air defence', text: 'Outlast 5 rogue drones in total', reward: 200, test: (s) => s.bosses >= 5 },
-  { id: 'hard1000', icon: '🦾', name: 'Hard as nails', text: 'Run 4000 m in one run', reward: 150, test: (s, r) => r.dist >= 4000 },
+  { id: 'hard1000', icon: '🦾', name: 'Hard as nails', text: 'Run 1000 m on Hard', reward: 150, test: (s, r) => r.diff === 'hard' && r.dist >= 1000 },
   { id: 'daily3', icon: '📅', name: 'Regular', text: 'Play the Daily Run on 3 different days', reward: 100, test: (s) => s.dailyDays >= 3 },
   { id: 'runs50', icon: '🎽', name: 'Commuter', text: 'Play 50 runs', reward: 100, test: (s) => s.runs >= 50 },
   { id: 'km50', icon: '🌊', name: 'Ocean crosser', text: 'Run 50 km in total', reward: 300, test: (s) => s.dist >= 50000 },

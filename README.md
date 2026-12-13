@@ -39,8 +39,7 @@ Screenshots are from v24, taken in a headless browser (software rendering), so t
 | Slide | ↓ or S | Swipe down |
 | Pause | P or Esc | Pause button |
 
-Pick a skin and press Play. There is one game for everyone: it starts gentle (about 11 m/s) and never stops
-getting faster (about 20 m/s at 1000 m, 34 at 4000 m). Tutorial is a separate slow run with hints.
+Pick a skin and Easy, Medium or Hard on the start screen.
 
 ### Scoring and coins
 
@@ -57,7 +56,7 @@ After a run, **Challenge a friend** shares a link that gives them your exact cou
 
 ### World leaderboard
 
-Scores can be posted to a public leaderboard: all time and this week, and one board
+Scores can be posted to a public leaderboard: all time and this week for each difficulty, and one board
 for each day's Daily Run. You pick a nickname the first time. Only the nickname, score, distance, coins
 and run length are stored, with a random id made on your device. The backend is a free Supabase project;
 `docs/leaderboard.sql` holds its tables and the checks every score must pass. The source is public, so

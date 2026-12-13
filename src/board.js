@@ -47,25 +47,10 @@ async function rpc(fn, body) {
   return res.json();
 }
 
-// v38 has one game. Its scores go on a fresh board, 'endless', once the database knows that name
-// (docs/leaderboard.sql). Until then the old 'medium' board is used. Asked once per launch.
-let main = null;
-function mainBoard() {
-  if (!main) {
-    main = rpc('br_top', { p_kind: 'all', p_key: 'endless', p_device: device(), p_limit: 1 }).then(() => 'endless', (e) => {
-      if (!/bad board/.test(String(e && e.message))) main = null;      // offline: ask again next time
-      return 'medium';
-    });
-  }
-  return main;
-}
-// board: 'medium' (the main board) | 'daily:YYYY-MM-DD'. Resolves to a ticket id, or null.
-export async function startTicket(board) {
-  if (!enabled()) return null;
-  try {
-    if (board === 'medium') board = await mainBoard();
-    return await rpc('br_start', { p_device: device(), p_board: board });
-  } catch { return null; }
+// board: 'easy' | 'medium' | 'hard' | 'daily:YYYY-MM-DD'. Resolves to a ticket id, or null.
+export function startTicket(board) {
+  if (!enabled()) return Promise.resolve(null);
+  return rpc('br_start', { p_device: device(), p_board: board }).catch(() => null);
 }
 // run: { score, distance, coins, secs }. Resolves to { rank, best } or throws.
 export async function submit(ticket, run) {
@@ -73,7 +58,6 @@ export async function submit(ticket, run) {
     p_coins: Math.floor(run.coins), p_secs: Math.floor(run.secs) });
 }
 // kind: 'all' | 'week' | 'daily'; key: difficulty, or the date for daily. Resolves to { rows, me }.
-export async function top(kind, key) {
-  if (key === 'medium') key = await mainBoard();
+export function top(kind, key) {
   return rpc('br_top', { p_kind: kind, p_key: key, p_device: device(), p_limit: 50 });
 }

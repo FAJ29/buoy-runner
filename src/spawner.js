@@ -22,7 +22,7 @@ const HIT = {
 };
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2 };
+const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 5, snowball: 3, bolt: 3, tsunami: 2 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
 
@@ -82,11 +82,9 @@ function gullMeshes() {
   ]);
   const wingGeo = merged([box(0.62, 0.04, 0.3, '#dfe3e8', 0.31, 0, 0), box(0.2, 0.045, 0.24, '#3a3f46', 0.58, 0, 0.02)]);
   g.userData.birds = [];
-  const SPOTS = [[-0.45, 1.35, 0], [0.4, 1.6, 0.6], [0.05, 1.15, 1.1]];
-  // The three bodies are one mesh (one draw call, not three); only the wings move on their own.
-  g.add(new THREE.Mesh(merged(SPOTS.map(([x, y, z]) => bodyGeo.clone().scale(1.5, 1.5, 1.5).translate(x, y, z))), vcMaterial));
-  for (const [x, y, z] of SPOTS) {
+  for (const [x, y, z] of [[-0.45, 1.35, 0], [0.4, 1.6, 0.6], [0.05, 1.15, 1.1]]) {
     const b = new THREE.Group();
+    b.add(new THREE.Mesh(bodyGeo, vcMaterial));
     const wl = new THREE.Mesh(wingGeo, vcMaterial), wr = new THREE.Mesh(wingGeo, vcMaterial);
     wr.scale.x = -1;
     b.add(wl, wr);
@@ -725,6 +723,7 @@ export class Spawner {
         const u = b.userData;
         const f = Math.sin(t * 14 + u.ph) * 0.7;
         u.wl.rotation.z = f; u.wr.rotation.z = -f;
+        b.position.y = u.y + Math.sin(t * 3 + u.ph) * 0.08;
       }
       if (pz - o.z < 40) { o.z += 3 * dt; o.mesh.position.z = o.z; }   // they flap toward you
     } else if (o.type === 'bolt') {
