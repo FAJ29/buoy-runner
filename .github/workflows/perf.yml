@@ -1,0 +1,26 @@
+# Headless performance test (tools/perf-test.mjs). It fails a push that compiles a shader, builds an
+# obstacle or uploads a geometry or texture in the middle of a run, that passes the draw-call or
+# garbage budget, or whose sw.js and config.js versions differ.
+name: perf
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Serve the game
+        run: python3 -m http.server 8123 >/dev/null 2>&1 &
+      - name: Run the perf test
+        run: node tools/perf-test.mjs http://localhost:8123
