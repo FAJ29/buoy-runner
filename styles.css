@@ -246,3 +246,9 @@ textarea#saveCode { width: 100%; font: 12px monospace; border-radius: 10px; bord
 .revbar { height: 8px; border-radius: 4px; background: rgba(11, 23, 48, 0.12); overflow: hidden; margin: 0 0 14px; }
 #reviveFill { height: 100%; width: 100%; background: #ff6a00; }
 #reviveYes:disabled { opacity: 0.55; }
+
+/* Numbers page: scores of the last runs, one bar each. */
+.runbars { display: flex; align-items: flex-end; gap: 5px; height: 90px; padding: 6px 4px 0; border-bottom: 2px solid rgba(11, 23, 48, 0.2); }
+.runbars .bar { flex: 1; max-width: 26px; background: #19b7d6; border-radius: 4px 4px 0 0; }
+.runbars .bar.best { background: #ff6a00; }
+.runbars .bar.rev { background: repeating-linear-gradient(45deg, #9aa6b4 0 4px, #c3ccd6 4px 8px); }

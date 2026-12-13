@@ -24,7 +24,7 @@ export function rideLift(d) {
   return a * a * (3 - 2 * a);
 }
 
-// Cross current: stretches at 1150 m, 3350 m, 5550 m ... where the sea runs across the walkway and
+// Cross wind (a current when under the sea): stretches at 1150 m, 3350 m, 5550 m ... where the wind blows across the walkway and
 // shoves the bot one lane sideways every few seconds. The side it comes from glows first.
 export const CURRENT = { first: 1150, every: 2200, length: 300, warn: 1.0, gap: 2.6, reward: 30 };
 export function currentAt(d) {

@@ -18,7 +18,7 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 
 | Snow | Rain | Start screen: coin bank, missions |
 | --- | --- | --- |
-| ![Running through snow toward a giant snowball](docs/screenshots/snow.jpg) | ![Running in the rain](docs/screenshots/rain.jpg) | ![Start screen with coin bank, skin prices, Daily Run, Trophies and missions](docs/screenshots/menu.jpg) |
+| ![Running through snow toward a giant snowball](docs/screenshots/snow.jpg) | ![Running in the rain](docs/screenshots/rain.jpg) | ![Start screen with coin bank, skin prices, Trophies and missions](docs/screenshots/menu.jpg) |
 
 | Shop: colours, trails and power-up upgrades | Trophies and stats |
 | --- | --- |
@@ -50,7 +50,7 @@ power-up upgrades (five levels for each power-up: each level makes it last 15% l
 The **flow multiplier** goes up one step for each close call, smashed obstacle, power-up and every 10th coin of a streak, up to ×5. It drops back to ×1 after 7 seconds with none of these.
 
 Very rarely a life ring floats by: it forgives one crash in that run.
-Three missions on the start screen pay extra coins. At 700 m a wave lifts the bot for a ten second ride on a board: no obstacles, coins that weave across the lanes, and 40 coins at the end. At 430 m the bot gets a jet ski for 220 m: faster, and every obstacle is a ramp that throws it into a flip. From 1150 m a cross current runs over the walkway for 300 m at a time: the side it comes from glows, then it shoves the bot one lane sideways. In the deep (from 3100 m) a kraken arm rises beside the walkway and slams one or two lanes; the lanes it will hit glow red first. At 2150 m a whirlpool pulls the walkway under the sea for 420 m. The kraken waits there: its arms slam the lanes, and a tap on an arm sends it back. Four arms sent back and it lets go (+150 coins). These set pieces repeat every 2200 m. After a crash you can pay coins from the bank to get up and keep going: 250 the first time and 600 the second time in a run. A revived run is not sent to the leaderboard and cannot set a best score.
+Three missions on the start screen pay extra coins. At 700 m a wave lifts the bot for a ten second ride on a board: no obstacles, coins that weave across the lanes, and 40 coins at the end. At 430 m the bot gets a jet ski for 220 m: faster, and every obstacle is a ramp that throws it into a flip. From 1150 m a cross wind blows over the walkway for 300 m at a time: the side it comes from glows, then a gust shoves the bot one lane sideways. Under the sea the same push is a current. In the deep (from 3100 m) a kraken arm rises beside the walkway and slams one or two lanes; the lanes it will hit glow red first. At 2150 m a whirlpool pulls the walkway under the sea for 420 m. The kraken waits there: its arms slam the lanes, and a tap on an arm sends it back. Four arms sent back and it lets go (+150 coins). These set pieces repeat every 2200 m. After a crash you can pay coins from the bank to get up and keep going: 250 the first time and 600 the second time in a run. A revived run is not sent to the leaderboard and cannot set a best score. The Trophies page also shows your numbers and a chart of your last twelve runs.
 After a run, **Challenge a friend** shares a link that gives them your exact course and your score to beat.
 
 **Trophies:** 21 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.

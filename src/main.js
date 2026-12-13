@@ -15,7 +15,7 @@ import { Post } from './post.js';
 import { Water, WATER_Y } from './water.js';
 import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
-import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
+import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
 import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder } from './ride.js';
 import { Taps } from './taps.js';
@@ -199,6 +199,7 @@ spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
 const taps = new Taps(scene, camera, sparks, {
   zap(orb, kind) {
+    g.tally.zaps++;
     g.coins += kind.coins * mult(); g.zaps = (g.zaps || 0) + 1;
     addFlow(); audio.power('magnet'); buzz(12);
     popup(`Zap! +${kind.coins * mult()}`);
@@ -220,6 +221,7 @@ const taps = new Taps(scene, camera, sparks, {
     popup('Sent back! +' + 5 * mult());
   },
   swing(o, perfect) {
+    g.tally.swings++;
     o.live = false; o.passed = true;                      // the rope carries the bot over, whatever the speed
     player.grounded = true; player.jump();
     const coins = (perfect ? 12 : 4) * mult();
@@ -315,7 +317,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0 });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0 } });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -448,30 +450,32 @@ function rideEvents() {
     g.lens = Math.max(g.lens || 0, 0.6);
   } else if (k < 0 && g.rideK >= 0 && g.rideA === 0) {
     g.rideK = -1;
-    g.coins += RIDE.reward;
+    g.coins += RIDE.reward; g.tally.rides++;
     g.score += 300 * mult();
     toast(`Wave ridden! +${RIDE.reward} coins`, 2.2);
     audio.newBest();
   }
 }
 
-// Cross current: warn (the side it comes from glows, foam flies), then shove the bot one lane.
+// Cross wind: warn (the side it comes from glows, streaks fly), then shove the bot one lane.
 // A shove waits for a gap in the obstacles, so it never throws the bot straight into one.
 function currents(dt) {
-  const k = g.mode === 'tutorial' ? -1 : currentAt(g.distance);
+  // On the walkway it is a cross wind. Under the sea, in the dive, the same push is a current.
+  const under = g.diveK >= 0;
+  const k = g.mode === 'tutorial' ? -1 : under ? 1000 + g.diveK : currentAt(g.distance);
   if (k < 0) {
+    if (g.curK >= 1000) g.curK = -1;      // surfaced: the dive pays its own reward
     if (g.curK >= 0) {
       g.curK = -1; g.curWarn = 0;
       g.coins += CURRENT.reward;
-      toast(`Through the current! +${CURRENT.reward} coins`, 2.2);
+      toast(`Through the wind! +${CURRENT.reward} coins`, 2.2);
       audio.newBest();
     }
     return;
   }
   if (g.curK !== k) {
-    g.curK = k; g.curT = 1.6; g.curWarn = 0;
-    toast('🌀 Cross current! It pushes you sideways', 2.6);
-    audio.horn();
+    g.curK = k; g.curT = under ? 3 : 1.6; g.curWarn = 0;
+    if (!under) { toast('💨 Cross wind! It pushes you sideways', 2.6); audio.horn(); }
   }
   if (g.curWarn > 0) {
     g.curWarn -= dt;
@@ -481,8 +485,9 @@ function currents(dt) {
         audio.lane();
         buzz(25);
         g.shake = Math.max(g.shake, 0.18);
-        spray.burst(player.x - g.curDir * 1.2, 0.3, player.z, 14, '#e8f7ff', { speed: 5, up: 4, size: 0.18, life: 0.6, spread: 1.2 });
-        g.curT = CURRENT.gap + Math.random() * 1.2;
+        spray.burst(player.x - g.curDir * 1.2, 0.9, player.z, 12, under ? '#d8f6ff' : '#ffffff', { speed: under ? 3 : 9, up: 1, size: under ? 0.16 : 0.09, life: 0.5, spread: 1.2, grav: under ? -1 : 2 });
+        if (!player.act) player.play('look', { side: g.curDir });
+        g.curT = CURRENT.gap + Math.random() * 1.2 + (under ? 1.5 : 0);
       } else if ((g.curHold += dt) < 2) g.curWarn = 0.001;       // obstacles close ahead: hold the shove
       else g.curT = 1;                                           // no gap came: let this one go
     }
@@ -490,8 +495,10 @@ function currents(dt) {
     g.curDir = player.lane === 0 ? 1 : player.lane === 2 ? -1 : (Math.random() < 0.5 ? -1 : 1);
     g.curWarn = CURRENT.warn; g.curHold = 0; g.curT = 99;
     edgeWarn(-g.curDir);
-    toast(g.curDir > 0 ? 'Current ➡' : '⬅ Current', 0.9);
-    spray.burst(-g.curDir * 3.6, 0.2, player.z - 7, 18, '#e8f7ff', { speed: 6, up: 5, size: 0.2, life: 0.8, spread: 2.5 });
+    toast(under ? (g.curDir > 0 ? 'Current ➡' : '⬅ Current') : (g.curDir > 0 ? 'Gust ➡' : '⬅ Gust'), 0.9);
+    // Wind: thin streaks blown low across the deck. Current: a slow cloud of bubbles.
+    if (under) spray.burst(-g.curDir * 3.6, 0.6, player.z - 7, 16, '#d8f6ff', { speed: 3, up: 1.5, size: 0.16, life: 1.2, spread: 2.5, grav: -1 });
+    else spray.burst(-g.curDir * 4.2, 1.1, player.z - 8, 22, '#ffffff', { speed: 11, up: 0.6, size: 0.09, life: 0.5, spread: 3.5, grav: 2 });
   }
 }
 
@@ -524,7 +531,7 @@ function jetRamp(o) {
     player.vy = PHYS.jumpV * 1.15;
     player.sliding = 0;
     player.play('flip');
-    g.ramps++;
+    g.ramps++; g.tally.ramps++;
     g.coins += JET.ramp;
     g.score += 60 * mult();
     addFlow();
@@ -558,7 +565,7 @@ function krakenHit() {
   g.diveHits++;
   if (g.diveHits < DIVE.hits) { toast(`Kraken ${g.diveHits} / ${DIVE.hits}`, 1.2); return; }
   spawner.calm = true;
-  g.coins += DIVE.reward; g.bosses++;
+  g.coins += DIVE.reward; g.bosses++; g.tally.krakens++;
   g.score += 800 * mult();
   spawner.clearNear(player.z, 120);
   toast(`The kraken lets go! +${DIVE.reward} coins`, 2.8);
@@ -588,7 +595,9 @@ function gameOver() {
   if (g.mode !== 'tutorial') {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
-      storms: g.storms, snows: g.snows, bosses: g.bosses, diff: g.runDiffKey || g.diffKey };
+      storms: g.storms, snows: g.snows, bosses: g.bosses, diff: g.runDiffKey || g.diffKey,
+      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, swings: g.tally.swings, zaps: g.tally.zaps };
+    runLog.add(run);
     const fresh = trophies.check(stats.record(run), run);
     for (const t of fresh) lines.push(`${t.icon} Trophy: ${t.name} +${t.reward}`);
     if (fresh.length) { $('finalBank').textContent = bank.get(); buzz([20, 30, 20]); }
@@ -842,7 +851,8 @@ $('trophyBtn').onclick = () => {
   const rows = [['Runs', s.runs], ['Total distance', (s.dist / 1000).toFixed(1) + ' km'], ['Longest run', s.bestDist + ' m'],
     ['Coins collected', s.coins], ['Most coins in a run', s.bestCoins], ['Best coin streak', s.bestStreak], ['Best flow', '×' + s.bestFlow],
     ['Close calls', s.near], ['Obstacles smashed', s.smashes], ['Power-ups', s.powers], ['Jumps', s.jumps], ['Slides', s.slides],
-    ['Life ring saves', s.lifeSaves], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
+    ['Life ring saves', s.lifeSaves], ['Revives bought', s.revives], ['Wave rides', s.rides], ['Jet ski ramps', s.ramps], ['Krakens beaten', s.krakens],
+    ['Rope swings', s.swings], ['Orbs zapped', s.zaps], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
   const dl = $('statList');
   dl.innerHTML = '';
   for (const [k, v] of rows) {
@@ -850,6 +860,19 @@ $('trophyBtn').onclick = () => {
     dt.textContent = k; dd.textContent = v;
     dl.append(dt, dd);
   }
+  // Last runs: one bar a run, newest on the right; the best of them in orange, revived runs hatched grey.
+  const runs = runLog.get(), bars = $('runBars');
+  bars.innerHTML = '';
+  const top = Math.max(1, ...runs.map((r) => r.score));
+  for (const r of runs) {
+    const b = document.createElement('div');
+    b.className = 'bar' + (r.score === top ? ' best' : '') + (r.rev ? ' rev' : '');
+    b.style.height = Math.max(4, Math.round(100 * r.score / top)) + '%';
+    b.title = `${r.score} points, ${r.dist} m, ${r.coins} coins`;
+    bars.appendChild(b);
+  }
+  const last = runs[runs.length - 1];
+  $('runNote').textContent = runs.length ? `Last run: ${last.score} points, ${last.dist} m${last.rev ? ' (revived)' : ''}. Best of these: ${top}.` : 'Play a run to start the chart.';
   setState('trophies', 'trophies');
 };
 $('shareBtn').onclick = shareRun;
