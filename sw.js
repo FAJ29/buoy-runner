@@ -1,6 +1,6 @@
 // Buoy Runner service worker: precaches the game so it runs offline.
 // Bump VERSION whenever any precached file changes, or players keep the old copy.
-const VERSION = 'buoy-runner-v41';
+const VERSION = 'buoy-runner-v42';
 
 const PRECACHE = [
   './',
@@ -64,23 +64,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data === 'skipWaiting') self.skipWaiting();
   if (event.data === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
-  // The page reports which day's Daily Run was played; kept for the background badge check.
-  if (event.data && event.data.type === 'daily') {
-    event.waitUntil(caches.open('buoyrunner-state').then((c) =>
-      c.put('./__daily', new Response(JSON.stringify({ date: event.data.date, played: event.data.played })))));
-  }
 });
 
-// Android, installed app: about twice a day, put the "1" badge back if today's Daily Run is unplayed.
+// The Daily Run is gone (v42). A background check left over from older copies clears its badge.
 self.addEventListener('periodicsync', (event) => {
-  if (event.tag !== 'daily-badge' || !self.navigator.setAppBadge) return;
-  event.waitUntil((async () => {
-    const res = await (await caches.open('buoyrunner-state')).match('./__daily');
-    const st = res ? await res.json() : null;
-    const d = new Date();
-    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (!st || st.date !== today || !st.played) await self.navigator.setAppBadge(1);
-  })());
+  if (event.tag === 'daily-badge' && self.navigator.clearAppBadge) event.waitUntil(self.navigator.clearAppBadge().catch(() => {}));
 });
 
 self.addEventListener('activate', (event) => {

@@ -65,19 +65,6 @@
       ]
     },
     {
-      "name": "Daily Run",
-      "short_name": "Daily",
-      "description": "Today's course, the same for everyone",
-      "url": "./?start=daily",
-      "icons": [
-        {
-          "src": "assets/icons/shortcut-96.png",
-          "sizes": "96x96",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
       "name": "Tutorial",
       "short_name": "Tutorial",
       "url": "./?start=tutorial",

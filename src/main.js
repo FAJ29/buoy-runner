@@ -15,7 +15,7 @@ import { Post } from './post.js';
 import { Water } from './water.js';
 import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT } from './scenery.js';
-import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
+import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
@@ -261,7 +261,7 @@ const g = {
   skin: SKINS.includes(store.get(STORE.skin)) && skins.owned(store.get(STORE.skin)) ? store.get(STORE.skin) : SKINS[0],
   lives: 0,
   powers: { speed: 0, shield: 0, magnet: 0, double: 0 },
-  mode: 'normal',          // normal | daily | challenge
+  mode: 'normal',          // normal | tutorial | challenge
   runDiffKey: null, seed: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0,
   flow: 0, flowT: 0, maxFlow: 0, camRoll: 0, camDip: 0, lastX: 0,
   combo: 0, lastCoin: -9, hitstop: 0, hint: null, trailT: 0, missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [],
@@ -303,9 +303,9 @@ function setState(s, screen) {
 
 function newRun() {
   laterQ.length = 0;      // sounds and taps queued by the last run do not play in the next one
-  g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
+  g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
-  g.seed = g.mode === 'daily' ? daily.seed() : g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
+  g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
   Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0 });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
@@ -354,7 +354,7 @@ function startRun(mode = g.mode) {
   if (!g.persistAsked) { g.persistAsked = true; pwa.protectStorage(); }
   missions.startRun();
   // World leaderboard: every counted run starts by asking the server for a ticket.
-  g.ticket = g.mode === 'tutorial' ? null : board.startTicket(g.mode === 'daily' ? 'daily:' + today() : (g.mode === 'challenge' && challenge ? challenge.diff : g.diffKey));
+  g.ticket = g.mode === 'tutorial' ? null : board.startTicket('medium');
   audio.unlock();
   audio.setPaused(false);
   applyPendingQuality();
@@ -374,7 +374,7 @@ function endIntro() {
 }
 
 function toMenu() {
-  if (g.mode === 'daily' || g.mode === 'tutorial') g.mode = 'normal';
+  if (g.mode === 'tutorial') g.mode = 'normal';
   audio.setPaused(false);
   newRun();
   audio.startMusic('menu');
@@ -404,16 +404,10 @@ function gameOver() {
   $('finalDist').textContent = Math.floor(g.distance) + ' m';
   $('finalCoins').textContent = g.coins;
   $('finalBest').textContent = g.best;
-  $('finalDiff').textContent = (g.mode === 'tutorial' ? 'Tutorial' : diff().label) + (g.mode === 'daily' ? ' (Daily Run)' : g.mode === 'challenge' ? ' (Challenge)' : '');
+  $('finalDiff').textContent = (g.mode === 'tutorial' ? 'Tutorial' : diff().label) + (g.mode === 'challenge' ? ' (Challenge)' : '');
   $('finalBank').textContent = banked;
   $('newBest').classList.toggle('hidden', !g.isBest);
   const lines = [];
-  if (g.mode === 'daily') {
-    const r = daily.finish(g.score);
-    lines.push(r.isBest ? `New Daily best: ${r.best}` : `Today's Daily best: ${r.best}`);
-    if (r.bonus) lines.push(`Daily bonus +${r.bonus} coins`);
-    $('finalBank').textContent = bank.get();
-  }
   if (g.mode === 'challenge' && challenge) {
     const s = Math.floor(g.score);
     lines.push(s > challenge.score ? `Challenge beaten! ${s} vs ${challenge.score}` : `Challenge: ${challenge.score - s} short of ${challenge.score}`);
@@ -422,7 +416,7 @@ function gameOver() {
   if (g.mode !== 'tutorial') {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
-      storms: g.storms, snows: g.snows, bosses: g.bosses, daily: g.mode === 'daily', diff: g.runDiffKey || g.diffKey };
+      storms: g.storms, snows: g.snows, bosses: g.bosses, diff: g.runDiffKey || g.diffKey };
     const fresh = trophies.check(stats.record(run), run);
     for (const t of fresh) lines.push(`${t.icon} Trophy: ${t.name} +${t.reward}`);
     if (fresh.length) { $('finalBank').textContent = bank.get(); buzz([20, 30, 20]); }
@@ -432,7 +426,6 @@ function gameOver() {
   for (const l of lines) { const p = document.createElement('p'); p.textContent = l; $('overNotes').appendChild(p); }
   $('shareBtn').textContent = 'Challenge a friend';
   postWorld();
-  updateBadge();
   g.overT = 0;
   if (applyPendingQuality()) warmAll();
   spawner.clearNear(player.z, 14);
@@ -561,8 +554,6 @@ function refreshMenu() {
   $('menuDiff').textContent = diff().label;
   $('menuBank').textContent = bank.get();
   refreshSkins();
-  const d = daily.state();
-  $('dailyInfo').textContent = d.rewarded ? `Today's best: ${d.best}` : `+${50} coins today`;
   renderMissions($('menuMissions'));
   $('trophyInfo').textContent = `${Object.keys(trophies.got()).length} of ${TROPHIES.length}`;
   $('challengeBox').classList.toggle('hidden', !challenge);
@@ -581,8 +572,6 @@ function openSettings() {
   $('set_loud').checked = !!settings.loud;
   $('set_fps').checked = !!settings.showFps;
   $('loudRow').classList.toggle('hidden', !pwa.hasAudioMode());
-  $('set_badge').checked = settings.badge !== false;
-  $('badgeRow').classList.toggle('hidden', !('setAppBadge' in navigator));
   $('saveMsg').textContent = '';
   showVersion();
   $('set_graphics').value = settings.graphics;
@@ -654,7 +643,6 @@ for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener
 canvas.addEventListener('pointerdown', () => { if (g.state === 'intro') endIntro(); });  // a tap skips the intro
 
 $('playBtn').onclick = () => startRun(challenge ? 'challenge' : 'normal');
-$('dailyBtn').onclick = () => startRun('daily');
 $('tutorialBtn').onclick = () => startRun('tutorial');
 $('restartBtn').onclick = () => startRun();
 $('restartBtn2').onclick = () => startRun();
@@ -1042,7 +1030,7 @@ function postWorld() {
   box.classList.add('hidden');
   if (!board.enabled() || !g.ticket || g.mode === 'tutorial' || g.score < 1) return;
   const run = { score: g.score, distance: g.distance, coins: g.coins, secs: g.runSecs };
-  const ticket = g.ticket, label = g.mode === 'daily' ? "today's Daily Run" : 'the world board';
+  const ticket = g.ticket, label = 'the world board';
   g.ticket = null;
   box.classList.remove('hidden');
   const send = async () => {
@@ -1075,16 +1063,14 @@ $('nameBtn').onclick = () => { audio.click(); if (saveName($('nameInput'), $('wo
 for (const id of ['nameInput', 'nameInput2']) $(id).addEventListener('keydown', (e) => e.stopPropagation());   // typing a name must not steer the game
 
 const boardView = { kind: 'all', diff: 'medium' };
-for (const b of $('boardTabs').children) b.onclick = () => { audio.click(); boardView.kind = b.dataset.kind; loadBoard(); };
 let boardReq = 0;
 async function loadBoard() {
-  for (const b of $('boardTabs').children) b.classList.toggle('selected', b.dataset.kind === boardView.kind);
   const list = $('boardList'), req = ++boardReq;
   list.innerHTML = '';
   $('boardMe').textContent = '';
   $('boardMsg').textContent = 'Loading…';
   try {
-    const r = await board.top(boardView.kind, boardView.kind === 'daily' ? today() : boardView.diff);
+    const r = await board.top('all', 'medium');
     if (req !== boardReq) return;
     $('boardMsg').textContent = r.rows.length ? '' : 'No scores yet. Be the first!';
     for (const row of r.rows) {
@@ -1452,27 +1438,13 @@ $('installBtn').onclick = async () => {
 };
 $('installBack').onclick = toMenu;
 
-function updateBadge() {
-  const d = daily.state();
-  const waiting = !d.rewarded && settings.badge !== false;
-  pwa.setDailyBadge(waiting);
-  pwa.shareDailyWithWorker(d.date, d.rewarded);
-}
-document.addEventListener('visibilitychange', () => { if (document.hidden) updateBadge(); });
-$('set_badge').onchange = async (e) => {
-  settings.badge = e.target.checked;
-  if (settings.badge && pwa.badgeNeedsPermission()) {
-    const ok = await pwa.askBadgePermission();
-    $('badgeNote').textContent = ok ? '' : 'iPhone only shows badges if notifications are allowed for this app.';
-  }
-  saveSettings();
-  updateBadge();
-};
+// The Daily Run is gone (v42). Its "1" on the app icon must not stay behind.
+function updateBadge() { pwa.setDailyBadge(false); }
 
 $('cardBtn').onclick = async () => {
   audio.click();
   const info = { score: Math.floor(g.score), distance: Math.floor(g.distance), coins: g.coins,
-    label: g.mode === 'daily' ? 'Daily Run' : g.mode === 'tutorial' ? 'Tutorial' : diff().label };
+    label: g.mode === 'tutorial' ? 'Tutorial' : diff().label };
   // Photo camera: in front of the bot, a little to the side and above, so the face, the whole body
   // and some sea and walkway behind it are in frame. Rendered at the card's own aspect, so no cropping.
   const cardCam = new THREE.PerspectiveCamera(50, 960 / 760, 0.1, 220);
@@ -1513,7 +1485,7 @@ if (startParam) {
   history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
 }
 function runShortcut() {
-  const m = { play: 'normal', daily: 'daily', tutorial: 'tutorial' }[startParam];
+  const m = { play: 'normal', daily: 'normal', tutorial: 'tutorial' }[startParam];
   if (m && g.state === 'menu') startRun(m);
 }
 

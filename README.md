@@ -16,7 +16,7 @@ ship rams the jetty. It runs in the browser and installs as an app (PWA) on phon
 | --- | --- | --- |
 | ![A blocky whale leaps out of the sea beside the walkway](docs/screenshots/whale.jpg) | ![The rogue cargo drone drops barriers across the steel deck past an oil rig](docs/screenshots/boss.jpg) | ![Running on the ice deck past icebergs](docs/screenshots/ice.jpg) |
 
-| Snow | Rain | Start screen: coin bank, Daily Run, missions |
+| Snow | Rain | Start screen: coin bank, missions |
 | --- | --- | --- |
 | ![Running through snow toward a giant snowball](docs/screenshots/snow.jpg) | ![Running in the rain](docs/screenshots/rain.jpg) | ![Start screen with coin bank, skin prices, Daily Run, Trophies and missions](docs/screenshots/menu.jpg) |
 
@@ -50,15 +50,14 @@ power-up upgrades (five levels for each power-up: each level makes it last 15% l
 The **flow multiplier** goes up one step for each close call, smashed obstacle, power-up and every 10th coin of a streak, up to ×5. It drops back to ×1 after 7 seconds with none of these.
 
 Very rarely a life ring floats by: it forgives one crash in that run.
-Three missions on the start screen pay extra coins. The Daily Run is the same course for everyone that day.
+Three missions on the start screen pay extra coins.
 After a run, **Challenge a friend** shares a link that gives them your exact course and your score to beat.
 
 **Trophies:** 21 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.
 
 ### World leaderboard
 
-Scores can be posted to a public leaderboard: all time and this week, and one board
-for each day's Daily Run. You pick a nickname the first time. Only the nickname, score, distance, coins
+Scores can be posted to a public leaderboard: one all-time board. You pick a nickname the first time. Only the nickname, score, distance, coins
 and run length are stored, with a random id made on your device. The backend is a free Supabase project;
 `docs/leaderboard.sql` holds its tables and the checks every score must pass. The source is public, so
 the checks keep scores humanly possible rather than cheat-proof.
@@ -94,7 +93,7 @@ New to the game? Press **Tutorial** on the start screen.
 - Volume, music and sound effects, Mute, and **Reduce motion** (no camera swoops, gentler bends).
 - **Graphics:** *Maximum (adapts if slow)* is the default. It starts at full quality and steps the resolution down if the frame rate falls under 55 fps. *Maximum, locked* never steps down. *Battery saver* turns the effects off.
 - **Show frame rate:** shows fps, render scale, quality step, resolution and the worst frame (split into the game's own work and the hand-off to the graphics chip) during a run.
-- iPhone: **Play sound even when the silent switch is on**, and an app icon badge when today's Daily Run is waiting.
+- iPhone: **Play sound even when the silent switch is on**.
 - **Save code:** copy it to move your coins, skins and trophies to another device.
 
 ## Performance

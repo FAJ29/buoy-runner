@@ -85,7 +85,6 @@
       <div id="diffs" hidden></div>
       <div class="buttons">
         <button id="playBtn" class="primary">Play</button>
-        <button id="dailyBtn" class="daily">Daily Run<small id="dailyInfo"></small></button>
         <button id="shopBtn">Shop</button>
         <button id="boardBtn" class="hidden">🌍 Leaderboard</button>
         <button id="trophyBtn">Trophies<small id="trophyInfo"></small></button>
@@ -162,7 +161,6 @@
         <label class="check"><input id="set_vibrate" type="checkbox"> Vibration and taps</label>
         <label class="check"><input id="set_fps" type="checkbox"> Show frame rate (fps) during a run</label>
         <label id="loudRow" class="check hidden"><input id="set_loud" type="checkbox"> Play sound even when the silent switch is on</label>
-        <label id="badgeRow" class="check hidden"><input id="set_badge" type="checkbox"> App icon badge when today's Daily Run is waiting</label>
         <p id="badgeNote" class="note"></p>
       </div>
       <h2>Save backup</h2>
@@ -188,11 +186,6 @@
   <div id="board" class="screen">
     <div class="panel">
       <h1>Leaderboard</h1>
-      <div id="boardTabs" class="diffs" role="group" aria-label="Board">
-        <button class="diff" data-kind="all">All time</button>
-        <button class="diff" data-kind="week">This week</button>
-        <button class="diff" data-kind="daily">Daily Run</button>
-      </div>
       <div id="boardDiffs" hidden></div>
       <p id="boardMsg" class="help"></p>
       <ol id="boardList" class="board"></ol>

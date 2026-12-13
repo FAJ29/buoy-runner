@@ -95,19 +95,10 @@ export async function protectStorage() {
   } catch { return false; }
 }
 
-// ---------- icon badge: "1" while today's Daily Run is waiting ----------
+// ---------- icon badge (only cleared now: the Daily Run that set it is gone) ----------
 export function setDailyBadge(waiting) {
   if (!('setAppBadge' in navigator)) return;
   (waiting ? navigator.setAppBadge(1) : navigator.clearAppBadge()).catch(() => {});
-}
-// Tells the service worker which day's Daily Run was played, so a background check
-// (Android, installed app) can put the badge back the next day.
-export async function shareDailyWithWorker(date, played) {
-  const reg = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
-  reg?.active?.postMessage({ type: 'daily', date, played });
-  if (reg && 'periodicSync' in reg) {
-    try { await reg.periodicSync.register('daily-badge', { minInterval: 12 * 60 * 60 * 1000 }); } catch { /* not allowed */ }
-  }
 }
 export const badgeNeedsPermission = () => isIOS && 'setAppBadge' in navigator && typeof Notification !== 'undefined';
 export async function askBadgePermission() {
