@@ -17,7 +17,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
-import { WaveRide, RIDE, rideAt, rideLift } from './ride.js';
+import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt } from './ride.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -311,7 +311,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1 });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0 });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -448,6 +448,46 @@ function rideEvents() {
     g.score += 300 * mult();
     toast(`Wave ridden! +${RIDE.reward} coins`, 2.2);
     audio.newBest();
+  }
+}
+
+// Cross current: warn (the side it comes from glows, foam flies), then shove the bot one lane.
+// A shove waits for a gap in the obstacles, so it never throws the bot straight into one.
+function currents(dt) {
+  const k = g.mode === 'tutorial' ? -1 : currentAt(g.distance);
+  if (k < 0) {
+    if (g.curK >= 0) {
+      g.curK = -1; g.curWarn = 0;
+      g.coins += CURRENT.reward;
+      toast(`Through the current! +${CURRENT.reward} coins`, 2.2);
+      audio.newBest();
+    }
+    return;
+  }
+  if (g.curK !== k) {
+    g.curK = k; g.curT = 1.6; g.curWarn = 0;
+    toast('🌀 Cross current! It pushes you sideways', 2.6);
+    audio.horn();
+  }
+  if (g.curWarn > 0) {
+    g.curWarn -= dt;
+    if (g.curWarn <= 0) {
+      if (spawner.clearAhead(player.z, g.speed, 0.7)) {
+        player.move(g.curDir);
+        audio.lane();
+        buzz(25);
+        g.shake = Math.max(g.shake, 0.18);
+        spray.burst(player.x - g.curDir * 1.2, 0.3, player.z, 14, '#e8f7ff', { speed: 5, up: 4, size: 0.18, life: 0.6, spread: 1.2 });
+        g.curT = CURRENT.gap + Math.random() * 1.2;
+      } else if ((g.curHold += dt) < 2) g.curWarn = 0.001;       // obstacles close ahead: hold the shove
+      else g.curT = 1;                                           // no gap came: let this one go
+    }
+  } else if ((g.curT -= dt) <= 0) {
+    g.curDir = player.lane === 0 ? 1 : player.lane === 2 ? -1 : (Math.random() < 0.5 ? -1 : 1);
+    g.curWarn = CURRENT.warn; g.curHold = 0; g.curT = 99;
+    edgeWarn(-g.curDir);
+    toast(g.curDir > 0 ? 'Current ➡' : '⬅ Current', 0.9);
+    spray.burst(-g.curDir * 3.6, 0.2, player.z - 7, 18, '#e8f7ff', { speed: 6, up: 5, size: 0.2, life: 0.8, spread: 2.5 });
   }
 }
 
@@ -1264,6 +1304,7 @@ function update(rawDt) {
     player.z = -g.distance;
     player.ground = RIDE.height * g.rideA;
     rideEvents();
+    currents(dt);
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
       audio.land();

@@ -23,6 +23,17 @@ export function rideLift(d) {
   return a * a * (3 - 2 * a);
 }
 
+// Cross current: stretches at 1150 m, 2850 m, 4550 m ... where the sea runs across the walkway and
+// shoves the bot one lane sideways every few seconds. The side it comes from glows first.
+// Clear of the wave rides (700 m + 1700 k) and the drone (1500 m + 1700 k).
+export const CURRENT = { first: 1150, every: 1700, length: 300, warn: 1.0, gap: 2.6, reward: 30 };
+export function currentAt(d) {
+  const u = d - CURRENT.first;
+  if (u < 0) return -1;
+  const k = Math.floor(u / CURRENT.every);
+  return u - k * CURRENT.every < CURRENT.length ? k : -1;
+}
+
 export class WaveRide {
   // waveGeo, waveMat: the breaker the scenery already uses, so no new shader is compiled.
   constructor(scene, waveGeo, waveMat) {
