@@ -56,7 +56,7 @@ export class Taps {
   spawn(kind) {
     const o = this.orbs.find((x) => !x.on);
     if (!o) return null;
-    Object.assign(o, { on: true, kind: kind || (Math.random() < 0.3 ? 'blue' : 'gold'), t: 0, side: Math.random() < 0.5 ? -1 : 1, dy: 2.3 + Math.random() * 1.2, dz: 11 + Math.random() * 5 });
+    Object.assign(o, { on: true, kind: kind || (Math.random() < 0.3 ? 'blue' : 'gold'), t: 0, side: Math.random() < 0.5 ? -1 : 1, dy: 2.6 + Math.random() * 1.0, dz: 5.5 + Math.random() * 3 });
     o.g.visible = true;
     return o;
   }
@@ -82,12 +82,12 @@ export class Taps {
       if (o.t > life || !c.playing) { o.on = false; o.g.visible = false; continue; }
       // Glide in from the side, hang beside the bot, glide out ahead.
       const inn = Math.min(1, o.t / 0.7), out = Math.max(0, (o.t - life + 0.8) / 0.8);
-      const x = o.side * (3.9 + (1 - inn) * 9 + Math.sin(t * 1.3 + o.ph) * 0.5);
+      const x = o.side * (3.3 + (1 - inn) * 9 + Math.sin(t * 1.3 + o.ph) * 0.4);
       o.g.position.set(x, o.dy + Math.sin(t * 2.2 + o.ph) * 0.35 + out * 6, player.z - o.dz - out * 18);
       o.r.rotation.set(t * 2.1 + o.ph, t * 1.4, 0);
       const k = KINDS[o.kind].color, glow = 2.3 + Math.sin(t * 7 + o.ph) * 0.6;
       o.mat.color.setRGB(k[0] * glow, k[1] * glow, k[2] * glow);
-      const s = 1 + Math.sin(t * 5 + o.ph) * 0.08;
+      const s = 1.7 + Math.sin(t * 5 + o.ph) * 0.14;
       o.g.scale.setScalar(s);
     }
     if (this.swingT > 0) {
