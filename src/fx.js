@@ -1,6 +1,8 @@
 // Pooled particles (splinters, splash, sparks) in one instanced mesh.
 import * as THREE from 'three';
 
+const COLORS = new Map();
+
 export class Particles {
   // glow > 0: unlit and brighter than white, so the particles bloom.
   constructor(scene, cap = 90, { glow = 0 } = {}) {
@@ -31,7 +33,10 @@ export class Particles {
 
   // Burst of n particles at (x, y, z).
   burst(x, y, z, n, color, { speed = 6, up = 6, size = 0.18, life = 1.1, spread = 1, grav = 22 } = {}) {
-    this._c.set(color);
+    // Colour strings are parsed once and kept: parsing one on every burst makes garbage.
+    let c = COLORS.get(color);
+    if (!c) { c = new THREE.Color(color); COLORS.set(color, c); }
+    this._c.copy(c);
     for (let k = 0; k < n; k++) {
       const i = this.next = (this.next + 1) % this.cap;
       const p = this.parts[i];

@@ -241,8 +241,10 @@ export class Player {
 
   _animate(dt, mode, speed, t) {
     const s = Math.sin(this.phase);
-    const p = { legL: 0, legR: 0, swingL: 0, swingR: 0, liftL: 0, liftR: 0, bob: 0,
-      sx: 1, sy: 1, tilt: 0, lean: 0, yaw: 0 };
+    // One pose object, reset every frame instead of made new.
+    const p = this._pose || (this._pose = {});
+    p.legL = 0; p.legR = 0; p.swingL = 0; p.swingR = 0; p.liftL = 0; p.liftR = 0; p.bob = 0;
+    p.sx = 1; p.sy = 1; p.tilt = 0; p.lean = 0; p.yaw = 0;
 
     if (mode === 'idle') {
       p.bob = Math.sin(t * 2) * 0.04;

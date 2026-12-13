@@ -215,7 +215,8 @@ export class GameAudio {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || !this.musicOn || !this.tracks) return;
     const now = ctx.currentTime;
-    for (const [name, tr] of Object.entries(this.tracks)) {
+    for (const name in this.tracks) {       // for..in: no array of entries made every frame
+      const tr = this.tracks[name];
       if (tr.until <= now) continue;
       const stepDur = name === 'run' ? 60 / (108 + 34 * this.energy) / 2 : 60 / 84 / 2;
       if (tr.next < now - 0.2) tr.next = now + 0.05; // after a stall

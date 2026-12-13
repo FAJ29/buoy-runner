@@ -174,11 +174,8 @@ export class Atmosphere {
 
     const ar = weather.amount.rain, as = weather.amount.snow, flash = weather.flash;
     const dim = 0.25 + 0.75 * (1 - n.night);            // weather greys are darker at night
-    const mixTint = (c, strength) => {
-      c.lerp(_t.copy(RAIN.tint).multiplyScalar(dim), ar * strength).lerp(_t.copy(SNOW.tint).multiplyScalar(dim), as * strength);
-    };
-    mixTint(n.hor, 0.9); mixTint(n.zen, 0.75); mixTint(n.cloudLit, 0.7); mixTint(n.cloudShade, 0.6);
-    mixTint(n.shallow, 0.45); mixTint(n.deep, 0.3);
+    mixTint(n.hor, 0.9, dim, ar, as); mixTint(n.zen, 0.75, dim, ar, as); mixTint(n.cloudLit, 0.7, dim, ar, as);
+    mixTint(n.cloudShade, 0.6, dim, ar, as); mixTint(n.shallow, 0.45, dim, ar, as); mixTint(n.deep, 0.3, dim, ar, as);
     const light = 1 + (RAIN.light - 1) * ar + (SNOW.light - 1) * as + flash * 0.6;
     const clearSky = Math.max(0, 1 - ar - as * 0.75);
 
@@ -207,8 +204,14 @@ export class Atmosphere {
     su.uFlash.value = flash;
     su.uAurora.value = this.aurora * clearSky * Math.min(1, Math.max(0, (n.night - 0.55) / 0.4)) ** 2;
 
-    this.water.setEnv({ deep: n.deep, shallow: n.shallow, zenith: n.zen, horizon: this.fog, sunColor: n.sun, sunDir: n.dir,
-      sun: n.disc * clearSky * (n.night > 0.9 ? 0.55 : 1), light, fog, rain: ar });
+    const e = _env;       // reused every frame
+    e.deep = n.deep; e.shallow = n.shallow; e.zenith = n.zen; e.horizon = this.fog; e.sunColor = n.sun; e.sunDir = n.dir;
+    e.sun = n.disc * clearSky * (n.night > 0.9 ? 0.55 : 1); e.light = light; e.fog = fog; e.rain = ar;
+    this.water.setEnv(e);
   }
 }
 const _t = new THREE.Color();
+const _env = {};
+function mixTint(c, strength, dim, ar, as) {
+  c.lerp(_t.copy(RAIN.tint).multiplyScalar(dim), ar * strength).lerp(_t.copy(SNOW.tint).multiplyScalar(dim), as * strength);
+}
