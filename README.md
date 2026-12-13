@@ -92,13 +92,17 @@ New to the game? Press **Tutorial** on the start screen.
 
 - Volume, music and sound effects, Mute, and **Reduce motion** (no camera swoops, gentler bends).
 - **Graphics:** *Maximum (adapts if slow)* is the default. It starts at full quality and steps the resolution down if the frame rate falls under 55 fps. *Maximum, locked* never steps down. *Battery saver* turns the effects off.
-- **Show frame rate:** shows fps, render scale and quality step during a run.
+- **Show frame rate:** shows fps, render scale, quality step, resolution and the worst frame (split into the game's own work and the hand-off to the graphics chip) during a run.
 - iPhone: **Play sound even when the silent switch is on**, and an app icon badge when today's Daily Run is waiting.
 - **Save code:** copy it to move your coins, skins and trophies to another device.
 
 ## Performance
 
 The minimum target device is the **iPhone 14 Pro**. On it the game averages about 60 fps on the default Maximum graphics setting. Older or slower phones adapt automatically, or you can pick Battery saver.
+
+- Every push runs a headless test (`tools/perf-test.mjs`, GitHub Actions *perf*): a 4 km run on a fixed course fails if a shader is compiled, an obstacle is built or a geometry, texture or render target is created after Play, if draw calls pass 160, or if the game makes more than 1 MB/s of garbage.
+- Rule for new screen effects: draw them into a small permanent buffer (at most 256 x 512) and add at most one texture read to the final full-screen pass. No loops or noise per screen pixel.
+- In heavy moments (a ship or tsunami hit, a wet lens) and while frames run long, the scene is drawn at 70-100% resolution with no new buffer and no shader change. A quality step-down waits for the next Play, pause or game over. The frame-rate line shows `res N%` and `step A>B` when these are active, and `build!` if anything was built mid-run.
 
 ## Install on a phone
 
