@@ -57,7 +57,7 @@ After a run, **Challenge a friend** shares a link that gives them your exact cou
 
 ### World leaderboard
 
-Scores can be posted to a public leaderboard: one all-time board. You pick a nickname the first time. Only the nickname, score, distance, coins
+Scores can be posted to a public leaderboard: one all-time board. In a run, banners over the walkway mark where the top player, the player just above you and your own best run ended. You pick a nickname the first time. Only the nickname, score, distance, coins
 and run length are stored, with a random id made on your device. The backend is a free Supabase project;
 `docs/leaderboard.sql` holds its tables and the checks every score must pass. The source is public, so
 the checks keep scores humanly possible rather than cheat-proof.

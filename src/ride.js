@@ -116,6 +116,61 @@ export class Kraken {
   }
 }
 
+// Rival gates: a banner over the walkway at the distance where a leaderboard run ended (the top
+// player, the player just above you, your own best). Run under it to pass that player.
+// Banners and their label textures are made once at load; a new run only redraws the labels.
+export class Rivals {
+  constructor(scene, n = 3) {
+    this.gates = [];
+    const postGeo = merged([box(0.22, 5.4, 0.22, '#f4f4ee', -3.9, 2.7, 0), box(0.22, 5.4, 0.22, '#f4f4ee', 3.9, 2.7, 0)]);
+    const bannerGeo = new THREE.PlaneGeometry(7.6, 0.95);
+    for (let i = 0; i < n; i++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512; canvas.height = 64;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const root = new THREE.Group();
+      const banner = new THREE.Mesh(bannerGeo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+      banner.position.y = 5.0;
+      root.add(new THREE.Mesh(postGeo, vcMaterial), banner);
+      root.visible = false;
+      scene.add(root);
+      this.gates.push({ root, canvas, tex, dist: 0, on: false, passed: false, name: '', rank: 0, me: false });
+    }
+  }
+
+  // list: [{ dist, name, rank, me }], at most as many as there are gates.
+  set(list) {
+    this.gates.forEach((g, i) => {
+      const r = list[i];
+      g.on = !!r; g.passed = false; g.root.visible = false;
+      if (!r) return;
+      Object.assign(g, { dist: r.dist, name: r.name, rank: r.rank, me: r.me });
+      const c = g.canvas.getContext('2d');
+      c.fillStyle = r.me ? '#19b7d6' : r.rank === 1 ? '#ffb020' : '#ff6a00';
+      c.fillRect(0, 0, 512, 64);
+      c.fillStyle = '#0b1730';
+      c.font = '800 34px system-ui, -apple-system, sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(r.me ? `YOUR BEST  ${r.dist} m` : `#${r.rank}  ${r.name}  ${r.dist} m`, 256, 34, 496);
+      g.tex.needsUpdate = true;
+      g.root.position.set(0, 0, -r.dist);
+    });
+  }
+
+  // Shows the gates near the bot. Returns a gate the bot has just run under, or null.
+  update(playerZ) {
+    let hit = null;
+    for (const g of this.gates) {
+      if (!g.on) continue;
+      const ahead = playerZ - g.root.position.z;
+      g.root.visible = ahead < 240 && ahead > -20;
+      if (!g.passed && ahead <= 0) { g.passed = true; hit = g; }
+    }
+    return hit;
+  }
+}
+
 export class WaveRide {
   // waveGeo, waveMat: the breaker the scenery already uses, so no new shader is compiled.
   constructor(scene, waveGeo, waveMat) {

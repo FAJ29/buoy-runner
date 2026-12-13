@@ -17,7 +17,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
-import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder } from './ride.js';
+import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals } from './ride.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -193,6 +193,24 @@ const scenery = new Scenery(scene, spray, water, (big) => {
 const ride = new WaveRide(scene, scenery.waveGeo, scenery.waveMat);
 const jet = new JetSki(scene);
 const kraken = new Kraken(scene);
+// Rival gates: where the top run, the run just above yours and your own best ended (from the leaderboard).
+const rivals = new Rivals(scene);
+let rivalRows = null;
+function fetchRivals() {
+  if (!board.enabled()) return;
+  board.top('all', 'medium').then((r) => { rivalRows = r; }).catch(() => {});
+}
+function setRivals() {
+  const list = [];
+  if (rivalRows && g.mode === 'normal') {
+    const rows = rivalRows.rows || [], me = rows.find((r) => r.me);
+    const add = (r) => { if (r && r.distance > 80 && !list.some((x) => Math.abs(x.dist - r.distance) < 40)) list.push({ dist: r.distance, name: r.name, rank: r.rank, me: !!r.me }); };
+    add(rows[0]);
+    if (me) { add(rows.find((r) => r.rank === me.rank - 1)); add(me); }
+    else add(rows[rows.length - 1]);
+  }
+  rivals.set(list.slice(0, 3));
+}
 const rideNow = () => (g.mode === 'tutorial' ? 0 : rideLift(g.distance));
 spawner.zone = (d) => (g.mode === 'tutorial' ? '' : zoneAt(d));
 spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
@@ -332,6 +350,7 @@ function newRun() {
   player.reset();
   world.reset(0);
   spawner.reset(diff(), quietZone, g.seed);
+  setRivals();
   particles.clear();
   trail.clear();
   sparks.clear();
@@ -1254,6 +1273,7 @@ function postWorld() {
       const id = await ticket;
       if (!id) throw new Error('offline');
       const r = await board.submit(id, run);
+      fetchRivals();
       $('worldMsg').textContent = `🌍 World rank #${r.rank} on ${label}` + (r.best > Math.floor(run.score) ? ` (your best: ${r.best})` : '');
     } catch (e) {
       if (/bad name/.test(e.message)) { $('worldMsg').textContent = 'That nickname is not allowed. Pick another.'; $('nameRow').classList.remove('hidden'); pendingPost = send; return; }
@@ -1425,6 +1445,8 @@ function update(rawDt) {
     currents(dt);
     jetEvents(dt);
     diveEvents(dt);
+    const gate = rivals.update(player.z);
+    if (gate) { toast(gate.me ? '⭐ Past your own best distance!' : `🏁 You passed ${gate.name} (#${gate.rank})!`, 2.4); audio.newBest(); addFlow(); }
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
       audio.land();
@@ -1626,7 +1648,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { rivals, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
@@ -1641,6 +1663,7 @@ new GLTFLoader().load(
     warmAll();
     selectSkin(g.skin);
     applyCosmetics();
+    fetchRivals();
     toMenu();
     updateBadge();
     runShortcut();
