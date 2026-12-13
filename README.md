@@ -67,6 +67,7 @@ the checks keep scores humanly possible rather than cheat-proof.
 - **Day, sunset and night.** Every run starts sunny at midday. A full day takes 2000 m: sunset comes at about 840 m and night at about 1200 m, when the walkway lamps glow.
 - **Weather.** Rain brings lightning that strikes a glowing lane. Snow brings giant snowballs you must dodge.
 - **Seagulls.** Low flocks appear after 600 m: slide under them.
+- **Taps.** A tap is a short press that does not move, so it never clashes with a swipe. No tap is needed to survive. Tap a glowing orb for coins (a blue orb also knocks the next obstacle out of your lane). Tap a crate the rogue drone dropped to send it back. Tap just before a hole and the bot swings over it on a rope: the later the tap, the bigger the bonus. On a computer, click or press E.
 - **Tsunami.** After 600 m a big wave can roll in from one side. Red markers show the one or two lanes it will smash out of the jetty: change lane or jump the hole.
 - **Water on the lens.** Rain puts running drops on the screen, and so does the splash of a tsunami or the whale.
 - **Rogue drone.** From 1500 m, and every 1700 m after that, a cargo drone flies ahead for 620 m and drops crates, bars and gates onto lanes marked in red. Outlast it for 100 coins.

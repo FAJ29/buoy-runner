@@ -22,7 +22,7 @@ const HIT = {
 };
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 9, gate: 6, block: 9, gap: 6, barrel: 4, crane: 2, ship: 2, gull: 3, snowball: 3, bolt: 3, tsunami: 2 };
+const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 3, snowball: 3, bolt: 3, tsunami: 2 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
 
@@ -357,7 +357,7 @@ export class Spawner {
   _obstacle(type, lane, z) {
     const o = this._get(type);
     Object.assign(o, { on: true, flying: false, passed: false, lane, x: LANES[lane], cx: LANES[lane], z,
-      vx: 0, vy: 0, spin: 0, live: true, dropY: 0 });
+      vx: 0, vy: 0, spin: 0, live: true, dropY: 0, boss: false });
     o.mesh.visible = true;
     o.mesh.position.set(o.x, type === 'barrel' ? 0.45 : type === 'snowball' ? 0.95 : 0, z);
     o.mesh.rotation.set(0, 0, 0);
@@ -367,6 +367,7 @@ export class Spawner {
   // Boss: an obstacle that falls from the sky onto a lane and lands just before the bot gets there.
   drop(type, lane, z) {
     const o = this._obstacle(type, lane, z);
+    o.boss = true;                 // a tap can knock it back (taps.js)
     o.dropY = 8;
     o.mesh.position.y += o.dropY;
     return o;

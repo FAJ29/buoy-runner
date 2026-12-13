@@ -17,6 +17,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, daily, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
+import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
 
@@ -173,9 +174,53 @@ const scenery = new Scenery(scene, spray, water, (big) => {
   audio.splash(big);
   if (big) { g.shake = Math.max(g.shake, 0.3); buzz(30); g.lens = Math.max(g.lens || 0, 0.7); }
 });
+// Taps: zap orbs, knock the drone's crates back, swing over holes.
+const taps = new Taps(scene, camera, sparks, {
+  zap(orb, kind) {
+    g.coins += kind.coins * mult(); g.zaps = (g.zaps || 0) + 1;
+    addFlow(); audio.power('magnet'); buzz(12);
+    popup(`Zap! +${kind.coins * mult()}`);
+    if (orb.kind !== 'blue') return;
+    // Blue: the next solid obstacle in the bot's lane is knocked away.
+    let best = null;
+    for (const o of spawner.obstacles) {
+      if (!o.on || !o.live || o.flying || o.type === 'gap' || o.type === 'tsunami' || Math.abs(o.cx - player.x) > (o.hit?.hw ?? 1) + 0.3) continue;
+      const ahead = player.z - o.z;
+      if (ahead > 2 && ahead < 60 && (!best || o.z > best.z)) best = o;
+    }
+    if (best) knock(best, 0);
+  },
+  deflect(o) {
+    knock(o, 1);
+    g.coins += 5 * mult(); g.deflects = (g.deflects || 0) + 1;
+    addFlow(); buzz(18);
+    popup('Sent back! +' + 5 * mult());
+  },
+  swing(o, perfect) {
+    o.live = false; o.passed = true;                      // the rope carries the bot over, whatever the speed
+    player.grounded = true; player.jump();
+    const coins = (perfect ? 12 : 4) * mult();
+    g.coins += coins; g.swings = (g.swings || 0) + 1; g.jumps++;
+    addFlow(); if (perfect) addFlow();
+    audio.jump(); audio.near(); buzz(perfect ? [10, 30, 20] : 10);
+    popup((perfect ? 'Perfect swing! +' : 'Swing! +') + coins);
+  },
+});
+// Throws an obstacle off the jetty. up 1: straight up, back at the drone.
+function knock(o, up) {
+  o.flying = true; o.live = false;
+  o.vx = up ? 0 : (o.cx >= 0 ? 1 : -1) * 7; o.vy = up ? 17 : 9; o.spin = 9; o.dropY = 0;
+  if (o.markers) o.markers.forEach((m) => { m.visible = false; });
+  audio.smash();
+  sparks.burst(o.cx, o.mesh.position.y + 0.8, o.z, 18, '#ffd36a', { speed: 6, up: 5, size: 0.13, life: 0.6, grav: 10 });
+}
+function onTap(x, y) {
+  const did = taps.tap(x, y, { player, speed: g.speed, obstacles: spawner.obstacles });
+  if (did === 'swing' && g.hint) endHint();
+}
 spawner.makeWave = () => new THREE.Mesh(scenery.waveGeo, scenery.waveMat);
 const boss = new Boss(scene, spawner, sparks, {
-  warn() { toast('⚠ Rogue drone! Watch the red markers', 2.4); audio.horn(); buzz([40, 60, 40]); $('bossBar').classList.remove('hidden'); },
+  warn() { toast(touch ? '⚠ Rogue drone! Tap its crates to send them back' : '⚠ Rogue drone! Click its crates to send them back', 2.8); audio.horn(); buzz([40, 60, 40]); $('bossBar').classList.remove('hidden'); },
   drop() { audio.lane(); },
   down(reward) {
     g.coins += reward; g.bosses++;
@@ -257,6 +302,8 @@ function newRun() {
   sparks.clear();
   spray.clear();
   scenery.reset();
+  taps.reset();
+  g.tapTips = g.mode === 'tutorial' ? { zap: 6, swing: true } : null;
   boss.reset(g.seed);
   $('bossBar').classList.add('hidden');
   g.bosses = 0;
@@ -543,7 +590,8 @@ $('muteBtn').onclick = () => { audio.unlock(); settings.muted = !settings.muted;
 updateMute();
 
 // ---------- input ----------
-function onInput(action, src) {
+function onInput(action, src, px = -1, py = -1) {
+  if (action === 'tap') { if (g.state === 'playing' && $('confirm').classList.contains('hidden')) onTap(src === 'key' ? -1 : px, py); return; }
   // Swipes steer the bot only during a run; on menus a stray swipe or scroll does nothing.
   if (src === 'swipe' && !['intro', 'playing'].includes(g.state)) return;
   if (!$('confirm').classList.contains('hidden')) { if (action === 'pause') closeConfirm(); return; }
@@ -804,7 +852,7 @@ const HINTS = {
   block: { text: touch ? 'Swipe left or right to dodge!' : 'Press ← or → to dodge!', answers: ['left', 'right'] },
   barrier: { text: touch ? 'Swipe up to jump!' : 'Press ↑ or Space to jump!', answers: ['up', 'left', 'right'] },
   gate: { text: touch ? 'Swipe down to slide under!' : 'Press ↓ to slide under!', answers: ['down', 'left', 'right'] },
-  gap: { text: touch ? 'Swipe up to jump the gap!' : 'Press ↑ to jump the gap!', answers: ['up', 'left', 'right'] },
+  gap: { text: touch ? 'Swipe up to jump the gap!' : 'Press ↑ to jump the gap!', answers: ['up', 'left', 'right', 'tap'] },
   barrel: { text: touch ? 'Barrel! Jump it or swipe aside' : 'Barrel! Jump it or change lane', answers: ['up', 'left', 'right'] },
   crane: { text: touch ? 'Swipe down to slide under the net!' : 'Press ↓ to slide under the net!', answers: ['down', 'left', 'right'] },
   gull: { text: touch ? 'Seagulls! Swipe down to slide under' : 'Seagulls! Press ↓ to slide under', answers: ['down', 'left', 'right'] },
@@ -1224,6 +1272,12 @@ function update(rawDt) {
   }
   particles.update(dt);
   trail.update(dt);
+  taps.update({ dt, t: g.real, player, speed: g.speed, playing: g.state === 'playing', auto: g.mode !== 'tutorial' && g.distance > 120 });
+  // Tutorial: one orb with its instruction, and the rope swing named at the first hole.
+  if (g.tapTips && g.state === 'playing') {
+    if (g.tapTips.zap > 0 && (g.tapTips.zap -= dt) <= 0) { taps.spawn('gold'); toast(touch ? 'Tap the glowing orb for coins' : 'Click the glowing orb (or press E) for coins', 3.2); }
+    if (g.tapTips.swing && g.hint && g.hint.type === 'gap') { g.tapTips.swing = false; toast(touch ? 'Or tap just before a hole to swing over it' : 'Or click just before a hole to swing over it', 3.2); }
+  }
   boss.update({ dt, player, speed: g.speed, distance: g.distance, t: g.t, playing: g.state === 'playing' && g.mode !== 'tutorial' });
   if (boss.active) $('bossFill').style.width = (100 * (1 - boss.progress)).toFixed(0) + '%';
   sparks.update(dt);
@@ -1284,7 +1338,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { g, settings, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
