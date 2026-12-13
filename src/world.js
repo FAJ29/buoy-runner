@@ -74,6 +74,16 @@ export class World {
 
     this.tileGeos = {};
     for (const k of Object.keys(DECKS)) this.tileGeos[k] = tileGeometry(k);
+    // One hidden copy of each biome's deck, so spawner.warm() draws it at Play. Without it, the first
+    // harbour, oil or ice tile uploads its geometry in the middle of a run.
+    for (const k of Object.keys(DECKS)) {
+      if (k === 'wood') continue;
+      const w = new THREE.Mesh(this.tileGeos[k], vcMaterial);
+      w.visible = false;
+      w.frustumCulled = false;
+      w.position.y = -50;
+      scene.add(w);
+    }
     const tg = this.tileGeos.wood;
     this.tiles = [];
     for (let i = 0; i < TILES; i++) {

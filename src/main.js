@@ -64,9 +64,10 @@ const saveSettings = () => store.set(STORE.settings, JSON.stringify(settings));
 // renderer, simple sky and water).
 if (!['auto', 'sharp', 'battery'].includes(settings.graphics)) settings.graphics = 'auto';
 const LADDER = [
-  { ratio: 2.5, shadow: 2048, bloom: true },
-  { ratio: 2.25, shadow: 2048, bloom: true },
-  { ratio: 2, shadow: 2048, bloom: true },
+  // Shadows: the sun's shadow covers 20 x 24 m, so 1024 is already about 2 cm per texel.
+  { ratio: 2.5, shadow: 1024, bloom: true },
+  { ratio: 2.25, shadow: 1024, bloom: true },
+  { ratio: 2, shadow: 1024, bloom: true },
   { ratio: 2, shadow: 1024, bloom: true },
   { ratio: 1.5, shadow: 1024, bloom: true },
   { ratio: 1.5, shadow: 0, bloom: true },
@@ -117,18 +118,30 @@ function watchFps(rawMs) {
   watch.t = 0; watch.frames = 0;
   watch.fps = fps;
   watch.bad = fps < 55 ? watch.bad + 1 : 0;
-  if (watch.bad >= 2 && autoLevel < LADDER.length - 1) {
+  if (watch.bad >= 2 && (pendingLevel ?? autoLevel) < LADDER.length - 1) {
     watch.bad = 0;
     watch.grace = 1500;                    // let the change settle before measuring again
     // Skip rungs that would look the same on this screen (a ratio cap above what the screen has).
     const sig = (q) => [Math.min(window.devicePixelRatio || 1, q.ratio), q.shadow, q.bloom, !!q.low].join();
     const before = sig(LADDER[autoLevel]);
-    do autoLevel++; while (autoLevel < LADDER.length - 1 && sig(LADDER[autoLevel]) === before);
-    settings.autoLevel = autoLevel;
+    let next = pendingLevel ?? autoLevel;
+    do next++; while (next < LADDER.length - 1 && sig(LADDER[next]) === before);
+    // Not applied now: a change of resolution, shadows or shader quality rebuilds GPU state and stalls the
+    // frame. It waits for the next Play, pause or game over (applyPendingQuality), where warmAll follows.
+    pendingLevel = next;
+    settings.autoLevel = next;
     saveSettings();
-    applyQuality();
-    if (DEBUG) console.log(`[buoy] auto graphics: ${fps.toFixed(0)} fps, now rung ${autoLevel}`, LADDER[autoLevel]);
+    if (DEBUG) console.log(`[buoy] auto graphics: ${fps.toFixed(0)} fps, rung ${next} from the next Play or pause`, LADDER[next]);
   }
+}
+let pendingLevel = null;
+// Applies a step-down the watchdog asked for. Call only where nothing is moving (Play, pause, game over).
+function applyPendingQuality() {
+  if (pendingLevel === null) return false;
+  autoLevel = pendingLevel;
+  pendingLevel = null;
+  applyQuality();
+  return true;
 }
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -156,7 +169,10 @@ function resize() {
   camera.userData.baseFov = camera.aspect < 0.8 ? 78 : 60;  // keep all lanes in view in portrait
   camera.updateProjectionMatrix();
 }
-window.addEventListener('resize', resize);
+// Resizing frees and rebuilds every picture buffer (tens of MB), so a burst of resize events (Safari's
+// toolbar sliding in and out) is handled once, after it settles.
+let resizeT = 0;
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(resize, 200); });
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
 const audio = new GameAudio(settings);
 const particles = new Particles(scene);
@@ -172,7 +188,7 @@ const spawner = new Spawner(scene, quality, particles);
 const spray = new Particles(scene, 200);
 const scenery = new Scenery(scene, spray, water, (big) => {
   later(1, () => audio.splash(big));
-  if (big) { g.shake = Math.max(g.shake, 0.3); later(2, () => buzz(30)); g.lens = Math.max(g.lens || 0, 0.7); }
+  if (big) { g.shake = Math.max(g.shake, 0.3); later(2, () => buzz(30)); g.lens = Math.max(g.lens || 0, 0.7); g.heavyT = Math.max(g.heavyT || 0, 1.2); }
 });
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
 const taps = new Taps(scene, camera, sparks, {
@@ -286,6 +302,7 @@ function setState(s, screen) {
 }
 
 function newRun() {
+  laterQ.length = 0;      // sounds and taps queued by the last run do not play in the next one
   g.runDiffKey = g.mode === 'daily' ? 'medium' : g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'daily' ? daily.seed() : g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
@@ -329,6 +346,7 @@ function newRun() {
 function warmAll() {
   if (!player) return;
   spawner.warm(renderer, camera, Q().low ? null : post.sceneRT);
+  progsAtPlay = renderer.info.programs.length;     // any shader compiled after this point is flagged as a mid-run build
 }
 function startRun(mode = g.mode) {
   g.mode = mode === 'challenge' && !challenge ? 'normal' : mode;
@@ -339,6 +357,7 @@ function startRun(mode = g.mode) {
   g.ticket = g.mode === 'tutorial' ? null : board.startTicket(g.mode === 'daily' ? 'daily:' + today() : (g.mode === 'challenge' && challenge ? challenge.diff : g.diffKey));
   audio.unlock();
   audio.setPaused(false);
+  applyPendingQuality();
   warmAll();          // behind the Play press: everything the run can show is ready before the first step
   newRun();
   g.introT = 0;
@@ -368,6 +387,7 @@ function pause(on) {
   if (on && (g.state === 'playing' || g.state === 'intro')) {
     g.pausedFrom = g.state;
     setState('paused', 'pause');
+    if (applyPendingQuality()) warmAll();
     audio.setPaused(true);
   } else if (!on && g.state === 'paused') {
     setState(g.pausedFrom || 'playing', null);
@@ -414,6 +434,7 @@ function gameOver() {
   postWorld();
   updateBadge();
   g.overT = 0;
+  if (applyPendingQuality()) warmAll();
   spawner.clearNear(player.z, 14);
   audio.startMusic('menu');   // no silent gap after a run
   if (g.isBest) audio.newBest();
@@ -813,6 +834,7 @@ const events = {
   tsunamiWarn(o) {
     audio.horn();
     toast('🌊 Tsunami! It will smash the red lanes', 2.0);
+    g.heavyT = Math.max(g.heavyT || 0, 2.5);           // the wave rears up close to the camera
     edgeWarn(o.side);
   },
   tsunamiImpact(o) {
@@ -821,6 +843,7 @@ const events = {
     later(2, () => buzz(30));
     g.shake = Math.max(g.shake, 0.65);
     g.lens = 1;                                            // water hits the camera
+    g.heavyT = 1.8;
     particles.burst(o.cx, 0.5, o.z, 34, '#a8743f', { speed: 8, up: 9, size: 0.22, spread: 1.5 });
     spray.burst(o.cx, 0.4, o.z, 46, '#ffffff', { speed: 7, up: 12, size: 0.3, life: 1.2, spread: 3 });
     spray.burst(o.side * 3.8, -0.3, o.z, 30, '#bfe6f7', { speed: 5, up: 10, size: 0.24, life: 1.0, spread: 2.5 });
@@ -829,6 +852,7 @@ const events = {
     edgeWarn(0);
     later(1, () => audio.shipHit());
     g.shake = Math.max(g.shake, 0.55);
+    g.heavyT = 1.5;
     particles.burst(o.tip, 0.6, o.z, 30, '#a8743f', { speed: 7, up: 8, size: 0.22 });
     particles.burst(o.side * 3.8, -0.5, o.z, 24, '#e8f7ff', { speed: 4, up: 9, size: 0.2, spread: 2 });
   },
@@ -1129,14 +1153,16 @@ async function shareRun() {
 // Orbits the bot: theta 0 = in front of it (menu side, -Z), PI = behind it (chase).
 // Easing these numbers instead of positions makes every camera move an arc around the bot.
 const RIG_KEYS = ['theta', 'r', 'h', 'lookX', 'lookY', 'lookZ', 'follow', 'lookFollow'];
-function rigFront() {
-  // This camera looks back along the walkway, so +X is on the left of the screen.
-  return camera.aspect < 0.8
-    ? { theta: 0.12, r: 7.45, h: 2.9, lookX: 0.3, lookY: -1.3, lookZ: 0, follow: 1, lookFollow: 1 }
-    : { theta: 0.335, r: 4.87, h: 1.9, lookX: 1.4, lookY: 1.05, lookZ: 0, follow: 1, lookFollow: 1 };
-}
+const RIG_FRONT_TALL = { theta: 0.12, r: 7.45, h: 2.9, lookX: 0.3, lookY: -1.3, lookZ: 0, follow: 1, lookFollow: 1 };
+const RIG_FRONT_WIDE = { theta: 0.335, r: 4.87, h: 1.9, lookX: 1.4, lookY: 1.05, lookZ: 0, follow: 1, lookFollow: 1 };
+// This camera looks back along the walkway, so +X is on the left of the screen. Read only: copy before changing.
+function rigFront() { return camera.aspect < 0.8 ? RIG_FRONT_TALL : RIG_FRONT_WIDE; }
 const RIG_OVER = { theta: 0.4, r: 5.2, h: 2.1, lookX: 1.9, lookY: 0.95, lookZ: 0, follow: 1, lookFollow: 1 };
 const RIG_CHASE = { theta: Math.PI, r: 6.2, h: 3.4, lookX: 0, lookY: 1.3, lookZ: -7, follow: 0.55, lookFollow: 0.7 };
+const RIG_OVER_TALL = { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 };
+const IDLE_STATES = new Set(['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board']);
+// Per-frame arguments for the modules' update(), filled in place each frame.
+const CTX = { spawner: {}, taps: {}, boss: {}, scenery: {} };
 const RIG_SWOOP = { theta: 0.5, r: 5.0, h: 1.8, lookX: 0, lookY: 0.95, lookZ: 0, follow: 1, lookFollow: 1 };
 const rig = { ...rigFront() };
 let snapCamera = true;
@@ -1145,10 +1171,10 @@ function updateCamera(dt) {
   const st = g.state;
   if (st === 'paused') return;
   let target = RIG_CHASE, k = 10;
-  if (['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board', 'loading'].includes(st)) { target = rigFront(); k = 3; }
+  if (IDLE_STATES.has(st) || st === 'loading') { target = rigFront(); k = 3; }
   else if (st === 'intro') { target = g.introT < 0.7 ? rigFront() : RIG_CHASE; k = 3.4; }
   else if (st === 'dying' || st === 'over') {
-    target = camera.aspect < 0.8 ? { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 } : RIG_OVER;
+    target = camera.aspect < 0.8 ? RIG_OVER_TALL : RIG_OVER;
     k = settings.reduceMotion ? 40 : 2.2;
   } else if (g.swoop) { target = g.swoop.t < g.swoop.dur * 0.55 ? RIG_SWOOP : RIG_CHASE; k = 4.5; }
   const a = snapCamera ? 1 : 1 - Math.exp(-k * dt);
@@ -1222,7 +1248,9 @@ function update(rawDt) {
       g.camDip = 0.14;
       particles.burst(player.x, 0.05, player.z, 6, '#d9c4a0', { speed: 2, up: 1.2, size: 0.1, life: 0.35, spread: 0.5, grav: 4 });
     }
-    spawner.update({ player, dt, t: g.t, speed: g.speed, powers: g.powers, magnetRadius: g.magnetRadius }, events);
+    const sc = CTX.spawner;      // reused every frame: no new object to collect
+    sc.player = player; sc.dt = dt; sc.t = g.t; sc.speed = g.speed; sc.powers = g.powers; sc.magnetRadius = g.magnetRadius;
+    spawner.update(sc, events);
     if (g.state === 'playing') {
       const w = spawner.weatherAt(g.distance);
       if (w !== g.weather) {
@@ -1285,22 +1313,29 @@ function update(rawDt) {
     g.overT += rawDt;
     player.root.rotation.x *= Math.exp(-rawDt * 5);                         // gets back up
     player.update(rawDt, 0, g.isBest && g.overT > 1.2 ? 'celebrate' : 'dizzy', g.powers, g.real);
-  } else if (['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'].includes(g.state)) {
+  } else if (IDLE_STATES.has(g.state)) {
     player.update(rawDt, 0, 'idle', g.powers, g.real);
   }
   particles.update(dt);
   trail.update(dt);
-  taps.update({ dt, t: g.real, player, speed: g.speed, playing: g.state === 'playing', auto: g.mode !== 'tutorial' && g.distance > 120 });
+  const tc = CTX.taps;
+  tc.dt = dt; tc.t = g.real; tc.player = player; tc.speed = g.speed; tc.playing = g.state === 'playing'; tc.auto = g.mode !== 'tutorial' && g.distance > 120;
+  taps.update(tc);
   // Tutorial: one orb with its instruction, and the rope swing named at the first hole.
   if (g.tapTips && g.state === 'playing') {
     if (g.tapTips.zap > 0 && (g.tapTips.zap -= dt) <= 0) { taps.spawn('gold'); toast(touch ? 'Tap the glowing orb for coins' : 'Click the glowing orb (or press E) for coins', 3.2); }
     if (g.tapTips.swing && g.hint && g.hint.type === 'gap') { g.tapTips.swing = false; toast(touch ? 'Or tap just before a hole to swing over it' : 'Or click just before a hole to swing over it', 3.2); }
   }
-  boss.update({ dt, player, speed: g.speed, distance: g.distance, t: g.t, playing: g.state === 'playing' && g.mode !== 'tutorial' });
+  const bc = CTX.boss;
+  bc.dt = dt; bc.player = player; bc.speed = g.speed; bc.distance = g.distance; bc.t = g.t; bc.playing = g.state === 'playing' && g.mode !== 'tutorial';
+  boss.update(bc);
   if (boss.active) setWidth($('bossFill'), 'w:boss', (100 * (1 - boss.progress)).toFixed(0) + '%');
   sparks.update(dt);
   spray.update(dt);
-  scenery.update({ dt, rawDt, playerZ: player.z, distance: g.distance, speed: g.state === 'playing' ? g.speed : 0, t: g.t, night: atmosphere.night, playing: g.state === 'playing' });
+  const nc = CTX.scenery;
+  nc.dt = dt; nc.rawDt = rawDt; nc.playerZ = player.z; nc.distance = g.distance; nc.speed = g.state === 'playing' ? g.speed : 0;
+  nc.t = g.t; nc.night = atmosphere.night; nc.playing = g.state === 'playing';
+  scenery.update(nc);
   if (scenery.zone !== g.zone) { g.zone = scenery.zone; if (g.state === 'playing' && ZONE_TEXT[g.zone]) toast(ZONE_TEXT[g.zone], 2.2); }
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
@@ -1321,8 +1356,30 @@ function update(rawDt) {
   pu.uFlash.value = weather.flash * 0.25;
   const sat = g.state === 'dying' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;
   pu.uSaturation.value += (sat - pu.uSaturation.value) * Math.min(1, rawDt * 6);
+  updateResolution(rawDt);
   updateBend(g.distance, player.z, settings.reduceMotion ? 0.35 : 1);
   updateCamera(rawDt);
+}
+
+// ---------- resolution for heavy moments ----------
+// The scene can be drawn at 70-100% of the screen's resolution with no new buffer and no shader change
+// (post.scale). It drops to 80% for a heavy moment (an impact or a splash on the lens), and a governor
+// lowers it further while frames run long, then raises it again. Locked Maximum keeps 100%.
+const RES = { heavy: 0.8, min: 0.7, slowMs: 18.5, fastMs: 15.5 };
+const res = { ft: 16.7, govern: 1, t: 0 };
+function updateResolution(rawDt) {
+  if (Q().low || settings.graphics === 'sharp') { post.scale = 1; return; }
+  const live = g.state === 'playing' || g.state === 'dying' || g.state === 'intro';
+  g.heavyT = Math.max(0, (g.heavyT || 0) - rawDt);
+  if (!live) { res.govern = 1; res.t = 0; post.scale = 1; return; }
+  res.ft += (rawDt * 1000 - res.ft) * 0.1;
+  if ((res.t += rawDt) >= 0.5) {
+    res.t = 0;
+    if (res.ft > RES.slowMs) res.govern = Math.max(RES.min, res.govern - 0.05);
+    else if (res.ft < RES.fastMs) res.govern = Math.min(1, res.govern + 0.025);
+  }
+  const heavy = g.heavyT > 0 || post.u.uWet.value > 0.3;
+  post.scale = Math.min(res.govern, heavy ? RES.heavy : 1);
 }
 
 // ---------- loop ----------
@@ -1330,6 +1387,7 @@ let last = performance.now(), frames = 0, fpsT = 0;
 const showFps = () => DEBUG || !!settings.showFps;
 $('fps').classList.toggle('hidden', !showFps());
 let fpsLast = performance.now(), worstMs = 0, worstShown = 0, worstAt = 0, lateFrames = 0, worstRun = 0, worstDraw = 0, shownRun = 0, shownDraw = 0;
+let prevRun = 0, prevDraw = 0, progsAtPlay = 0, buildFlag = '';
 function frame(now) {
   requestAnimationFrame(frame);
   watchFps(now - last);
@@ -1345,20 +1403,29 @@ function frame(now) {
   const t2 = performance.now();
   if (showFps()) {
     // worst: the longest frame of the last 3 seconds. late: frames over 25 ms since the run began (a hitch you can feel).
+    // ms is the gap that ends now. The work that made it long ran in the PREVIOUS call of frame() (run: the
+    // game's own work, draw: handing the picture to the graphics chip), so the previous call's times go with it.
+    // What run and draw do not explain went to the graphics chip and the browser.
     const ms = now - fpsLast;
-    // Of the worst frame: the game's own work (run) and handing the picture to the graphics chip (draw).
-    // What is left of the frame went to the graphics chip and the browser.
-    if (ms > worstMs) { worstMs = ms; worstRun = t1 - t0; worstDraw = t2 - t1; }
+    if (ms > worstMs) { worstMs = ms; worstRun = prevRun; worstDraw = prevDraw; }
     if (ms > 25 && g.state === 'playing') lateFrames++;
     if (g.state !== 'playing' && g.state !== 'dying' && g.state !== 'paused') lateFrames = 0;
     if (now - worstAt > 3000) { worstShown = worstMs; shownRun = worstRun; shownDraw = worstDraw; worstMs = 0; worstAt = now; }
+    // A shader compiled during a run is a hitch by design error: flag it on the readout.
+    if (g.state === 'playing' && renderer.info.programs.length > progsAtPlay) {
+      progsAtPlay = renderer.info.programs.length; buildFlag = ' · build!';
+      console.warn('[buoy] shader compiled mid-run');
+    }
     frames++; fpsT += ms / 1000;
     if (fpsT >= 0.5) {
-      const r = renderer.getPixelRatio(), q = Q();
-      $('fps').textContent = `${Math.round(frames / fpsT)} fps · ${r}x${q.low ? ' lite' : ''}${settings.graphics === 'auto' ? ' · step ' + autoLevel : ''} · worst ${Math.round(Math.max(worstShown, worstMs))} ms (run ${Math.round(worstMs > worstShown ? worstRun : shownRun)}, draw ${Math.round(worstMs > worstShown ? worstDraw : shownDraw)}) · late ${lateFrames}`;
+      const r = renderer.getPixelRatio(), q = Q(), cur = worstMs > worstShown;
+      const step = settings.graphics === 'auto' ? ' · step ' + autoLevel + (pendingLevel !== null ? '>' + pendingLevel : '') : '';
+      const res = post.scale < 0.999 ? ' · res ' + Math.round(post.scale * 100) + '%' : '';
+      $('fps').textContent = `${Math.round(frames / fpsT)} fps · ${r}x${q.low ? ' lite' : ''}${step}${res} · worst ${Math.round(cur ? worstMs : worstShown)} ms (run ${Math.round(cur ? worstRun : shownRun)}, draw ${Math.round(cur ? worstDraw : shownDraw)}) · late ${lateFrames}${buildFlag}`;
       frames = 0; fpsT = 0;
     }
   }
+  prevRun = t1 - t0; prevDraw = t2 - t1;
   fpsLast = now;
 }
 

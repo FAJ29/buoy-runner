@@ -103,12 +103,16 @@ export function seaMaterial(perVertex) {
 
 const VERT = /* glsl */`
 uniform float uTime; uniform vec2 uBend; uniform float uBendOrigin;
-varying vec3 vWorld; varying float vDepth; varying float vH;
+varying vec3 vWorld; varying float vDepth; varying float vH; varying vec2 vSlope;
 ${WAVES}
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
-  vec2 s;
+  vec2 s, sw;
   vH = sea(w.xz, uTime, s);
+  // The slope for the shading: the whole small swell plus the open-sea swell. Worked out here, per vertex
+  // (a 3.3 x 2 m grid, 4 to 6 points along the shortest swell), not again for every pixel.
+  swell(w.xz, uTime, sw);
+  vSlope = s + sw * (1.0 - (0.35 + 0.65 * smoothstep(3.0, 9.0, abs(w.x))));
   w.y += vH;
   vWorld = w.xyz;
   float ahead = max(0.0, uBendOrigin - w.z);
@@ -122,15 +126,10 @@ const FRAG = /* glsl */`
 uniform sampler2D tRipple;
 uniform vec3 uDeep, uShallow, uZenith, uHorizon, uSunColor, uSunDir, uFogColor;
 uniform float uTime, uFogNear, uFogFar, uSun, uLight, uRain;
-varying vec3 vWorld; varying float vDepth; varying float vH;
-${WAVES}
+varying vec3 vWorld; varying float vDepth; varying float vH; varying vec2 vSlope;
 void main() {
   vec2 p = vWorld.xz;
-  vec2 s;
-  vec2 s2;
-  swell(p, uTime, s);
-  sea(p, uTime, s2);
-  s += s2 - s * (0.35 + 0.65 * smoothstep(3.0, 9.0, abs(p.x)));      // add only the open-sea swell to the old shading
+  vec2 s = vSlope;
   vec3 r1 = texture2D(tRipple, p * 0.085 + vec2(uTime * 0.021, uTime * 0.013)).rgb;
   #ifdef LOW
   vec2 rip = (r1.rg - 0.5) * 2.0;

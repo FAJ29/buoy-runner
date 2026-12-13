@@ -22,7 +22,7 @@ const HIT = {
 };
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 3, snowball: 3, bolt: 3, tsunami: 2 };
+const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 5, snowball: 3, bolt: 3, tsunami: 2 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
 
@@ -319,6 +319,9 @@ export class Spawner {
   _get(type) {
     let o = this.obstacles.find((x) => !x.on && x.type === type);
     if (!o) {
+      // Every type is built POOL times by warm(). Building one more here means a mesh and its buffers are
+      // made in the middle of a run: raise POOL for this type. The perf test fails on this warning.
+      if (this.warmed) console.warn(`[buoy] pool empty, building a ${type} mid-run`);
       let mesh;
       o = { type };
       if (type === 'crane') {
@@ -599,6 +602,7 @@ export class Spawner {
     renderer.setRenderTarget(before);
     hidden.forEach((o) => { o.visible = false; });
     made.forEach((o) => this._release(o));
+    this.warmed = true;
   }
 
   // Game over: clear obstacles right around the bot so the front camera can see it.

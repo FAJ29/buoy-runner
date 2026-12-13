@@ -8,11 +8,12 @@ varying vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 const PREFILTER = /* glsl */`
-uniform sampler2D tMap; uniform vec2 uTexel; uniform float uThreshold; uniform float uKnee;
+uniform sampler2D tMap; uniform vec2 uTexel; uniform float uThreshold; uniform float uKnee; uniform float uScale;
 varying vec2 vUv;
 void main() {
-  vec3 c = texture2D(tMap, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tMap, vUv + uTexel * vec2(1.0, -1.0)).rgb
-         + texture2D(tMap, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tMap, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+  vec2 st = vUv * uScale;                      // the scene fills only the lower-left uScale of its buffer
+  vec3 c = texture2D(tMap, st + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tMap, st + uTexel * vec2(1.0, -1.0)).rgb
+         + texture2D(tMap, st + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tMap, st + uTexel * vec2(1.0, 1.0)).rgb;
   c = min(c * 0.25, vec3(12.0));
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
@@ -95,7 +96,8 @@ void main() {
 
 const FINAL = /* glsl */`
 uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tDrops;
-uniform float uBloom, uExposure, uVignette, uRadial, uSaturation, uFlash, uWet, uFrost;
+uniform float uBloom, uExposure, uVignette, uRadial, uSaturation, uFlash, uWet, uFrost, uScale;
+uniform vec2 uSceneMax;     // the last texel centre of the scene's drawn area, in uv
 varying vec2 vUv;
 // Khronos PBR Neutral: leaves mid-tones and hues alone, rolls bright values off instead of clipping.
 vec3 neutral(vec3 c) {
@@ -126,11 +128,13 @@ void main() {
     wet = d.z;
     ice = d.a;
   }
-  vec3 c = texture2D(tScene, uv).rgb;
+  vec3 c = texture2D(tScene, min(uv * uScale, uSceneMax)).rgb;
   c *= 1.0 + wet * 0.12;
-  if (uRadial > 0.001) {                       // speed boost: streak the picture out from the centre
+  // Speed boost: streak the picture out from the centre. The streak is too short to see in the middle of
+  // the screen, so the inner circle (about a third of the pixels) skips the extra reads.
+  if (uRadial > 0.001 && dot(off, off) > 0.03) {
     float amt = uRadial * 0.07 * dot(off, off) * 4.0;
-    for (int i = 1; i < 4; i++) c += texture2D(tScene, uv - off * amt * 1.7 * float(i)).rgb;      // 3 extra reads, spaced wider
+    for (int i = 1; i < 4; i++) c += texture2D(tScene, min((uv - off * amt * 1.7 * float(i)) * uScale, uSceneMax)).rgb;      // 3 extra reads, spaced wider
     c /= 4.0;
   }
   c += texture2D(tBloom, uv).rgb * uBloom;
@@ -156,6 +160,9 @@ export class Post {
     this.bloom = true;
     this.samples = 4;
     this.w = 0; this.h = 0;
+    // Resolution scale, 0.7..1: the scene is drawn into the lower-left part of its buffer only. Changing it
+    // costs nothing (no new buffer, no shader change), so the game can lower it for a heavy moment.
+    this.scale = 1;
     this.sceneRT = null;
     this.mips = [];
     this.cam = new THREE.Camera();
@@ -163,13 +170,13 @@ export class Post {
     tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const mat = (frag, uniforms, extra = {}) => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
-    this.mPre = mat(PREFILTER, { tMap: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 1.0 }, uKnee: { value: 0.35 } });
+    this.mPre = mat(PREFILTER, { tMap: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 1.0 }, uKnee: { value: 0.35 }, uScale: { value: 1 } });
     this.mDown = mat(DOWN, { tMap: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.mUp = mat(UP, { tMap: { value: null }, uTexel: { value: new THREE.Vector2() }, uGain: { value: 1 } },
       { blending: THREE.AdditiveBlending, transparent: true });
     this.mFinal = mat(FINAL, {
       tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0.55 }, uExposure: { value: 1 },
-      uVignette: { value: 0.28 }, uRadial: { value: 0 }, uSaturation: { value: 1.08 }, uFlash: { value: 0 }, uWet: { value: 0 }, uFrost: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, tDrops: { value: null },
+      uVignette: { value: 0.28 }, uRadial: { value: 0 }, uSaturation: { value: 1.08 }, uFlash: { value: 0 }, uWet: { value: 0 }, uFrost: { value: 0 }, uScale: { value: 1 }, uSceneMax: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uAspect: { value: 1 }, tDrops: { value: null },
     });
     // Made once and kept: nothing is allocated when the rain starts.
     this.dropRT = new THREE.WebGLRenderTarget(DROP_W, DROP_H, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
@@ -218,7 +225,12 @@ export class Post {
 
   render(scene, camera) {
     const r = this.r;
-    r.setRenderTarget(this.sceneRT);
+    const s = this.scale, rt = this.sceneRT;
+    const vw = Math.max(2, Math.round(this.w * s)), vh = Math.max(2, Math.round(this.h * s));
+    rt.viewport.set(0, 0, vw, vh);
+    this.mPre.uniforms.uScale.value = this.u.uScale.value = s;
+    this.u.uSceneMax.value.set((vw - 0.5) / this.w, (vh - 0.5) / this.h);
+    r.setRenderTarget(rt);
     r.render(scene, camera);
     const auto = r.autoClear, shadowAuto = r.shadowMap.autoUpdate;
     r.autoClear = false;
