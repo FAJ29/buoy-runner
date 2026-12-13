@@ -34,6 +34,41 @@ export function currentAt(d) {
   return u - k * CURRENT.every < CURRENT.length ? k : -1;
 }
 
+// Jet ski: stretches at 430 m, 2130 m, 3830 m ... The bot rides a jet ski at 1.45 times the speed and
+// nothing can stop it: every obstacle it meets is a ramp that throws it into a flip.
+export const JET = { first: 430, every: 1700, length: 220, speed: 1.45, ramp: 6, reward: 30 };
+export function jetAt(d) {
+  const u = d - JET.first;
+  if (u < 0) return -1;
+  const k = Math.floor(u / JET.every);
+  return u - k * JET.every < JET.length ? k : -1;
+}
+
+export class JetSki {
+  constructor(scene) {
+    const W = '#f4f6f8', O = '#ff6a00', D = '#1d2530', B = '#19b7d6';
+    this.mesh = new THREE.Mesh(merged([
+      box(0.95, 0.34, 2.3, W, 0, 0.17, 0), box(0.7, 0.3, 0.7, W, 0, 0.2, -1.4), box(0.4, 0.22, 0.4, O, 0, 0.2, -1.9),
+      box(0.99, 0.1, 2.3, O, 0, 0.08, 0), box(0.6, 0.16, 1.0, D, 0, 0.42, 0.35),
+      box(0.12, 0.5, 0.12, D, 0, 0.6, -0.75), box(0.9, 0.09, 0.12, D, 0, 0.86, -0.75),
+      box(0.99, 0.06, 0.5, B, 0, 0.3, -0.5),
+    ]), vcMaterial);
+    this.mesh.castShadow = true;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+    this.roll = 0;
+  }
+
+  update(on, player, dt) {
+    this.mesh.visible = on;
+    if (!on) return;
+    const lean = THREE.MathUtils.clamp((player.x - this.mesh.position.x) / Math.max(dt, 1e-3) * 0.06, -0.45, 0.45);
+    this.roll += (lean - this.roll) * Math.min(1, dt * 8);
+    this.mesh.position.set(player.x, player.y - 0.12, player.z);
+    this.mesh.rotation.set(Math.min(0.5, Math.max(-0.5, -player.vy * 0.03)), 0, -this.roll);
+  }
+}
+
 export class WaveRide {
   // waveGeo, waveMat: the breaker the scenery already uses, so no new shader is compiled.
   constructor(scene, waveGeo, waveMat) {

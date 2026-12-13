@@ -1,7 +1,7 @@
 // Buoy Runner: game state, main loop, camera, sound hooks and HUD.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, speedAt, APP_VERSION } from './config.js';
+import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, PHYS, speedAt, APP_VERSION } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
 import { Spawner, stageAt } from './spawner.js';
@@ -17,7 +17,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
-import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt } from './ride.js';
+import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt } from './ride.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -191,6 +191,7 @@ const scenery = new Scenery(scene, spray, water, (big) => {
   if (big) { g.shake = Math.max(g.shake, 0.3); later(2, () => buzz(30)); g.lens = Math.max(g.lens || 0, 0.7); g.heavyT = Math.max(g.heavyT || 0, 1.2); }
 });
 const ride = new WaveRide(scene, scenery.waveGeo, scenery.waveMat);
+const jet = new JetSki(scene);
 const rideNow = () => (g.mode === 'tutorial' ? 0 : rideLift(g.distance));
 spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
@@ -311,7 +312,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0 });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0 });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -488,6 +489,44 @@ function currents(dt) {
     edgeWarn(-g.curDir);
     toast(g.curDir > 0 ? 'Current ➡' : '⬅ Current', 0.9);
     spray.burst(-g.curDir * 3.6, 0.2, player.z - 7, 18, '#e8f7ff', { speed: 6, up: 5, size: 0.2, life: 0.8, spread: 2.5 });
+  }
+}
+
+// Jet ski: nothing stops it. An obstacle is a ramp: up it goes, with a flip and a few coins.
+const RAMP_KNOCK = new Set(['barrier', 'gate', 'block', 'barrel', 'crane', 'gull', 'snowball']);
+function jetEvents(dt) {
+  const k = g.mode === 'tutorial' ? -1 : jetAt(g.distance);
+  if (k >= 0 && g.jetK !== k) {
+    g.jetK = k; g.ramps = 0;
+    toast('🚤 Jet ski! Hit anything: it is a ramp', 2.6);
+    audio.horn();
+    g.lens = Math.max(g.lens || 0, 0.5);
+  } else if (k < 0 && g.jetK >= 0) {
+    g.jetK = -1;
+    g.powers.shield = Math.max(g.powers.shield, 1.5);      // a moment to get the feet back on the deck
+    g.coins += JET.reward;
+    toast(`Jet ski done! ${g.ramps} ramps, +${JET.reward} coins`, 2.4);
+    audio.newBest();
+  }
+  if (g.jetK >= 0 && (g.jetT -= dt) <= 0) {
+    g.jetT = 0.12;
+    spray.burst(player.x, 0.15, player.z + 1.3, 3, '#e8f7ff', { speed: 3, up: 3.5, size: 0.16, life: 0.5, spread: 0.6 });
+  }
+}
+function jetRamp(o) {
+  if (RAMP_KNOCK.has(o.type) && !o.flying) knock(o, false);
+  else o.live = false;                  // ships, holes and the like: sail over, leave them be
+  if (player.grounded || player.vy < 4) {
+    player.grounded = false;
+    player.vy = PHYS.jumpV * 1.15;
+    player.sliding = 0;
+    player.play('flip');
+    g.ramps++;
+    g.coins += JET.ramp;
+    g.score += 60 * mult();
+    addFlow();
+    g.shake = Math.max(g.shake, 0.25);
+    buzz(20);
   }
 }
 
@@ -928,6 +967,7 @@ const events = {
     particles.burst(o.side * 3.8, -0.5, o.z, 24, '#e8f7ff', { speed: 4, up: 9, size: 0.2, spread: 2 });
   },
   hit(o) {
+    if (g.jetK >= 0) { jetRamp(o); return; }
     if (g.lives > 0) {
       // Life ring used: clear the way, a moment of shield, keep running.
       g.lives = 0;
@@ -1293,7 +1333,7 @@ function update(rawDt) {
   } else if (g.state === 'playing') {
     const base = speedAt(diff(), g.distance);
     g.rideA = rideNow();
-    g.speed = base * (g.powers.speed > 0 ? POWERS.speed.mult : 1) * (1 + (RIDE.speed - 1) * g.rideA);
+    g.speed = base * (g.powers.speed > 0 ? POWERS.speed.mult : 1) * (1 + (RIDE.speed - 1) * g.rideA) * (g.jetK >= 0 ? JET.speed : 1);
     audio.energy = clamp((base - diff().start) / 18, 0, 1);
     const step = g.speed * dt;
     g.distance += step;
@@ -1305,6 +1345,7 @@ function update(rawDt) {
     player.ground = RIDE.height * g.rideA;
     rideEvents();
     currents(dt);
+    jetEvents(dt);
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
       audio.land();
@@ -1399,6 +1440,7 @@ function update(rawDt) {
   bc.dt = dt; bc.player = player; bc.speed = g.speed; bc.distance = g.distance; bc.t = g.t; bc.playing = g.state === 'playing' && g.mode !== 'tutorial';
   boss.update(bc);
   ride.update(player.ground / RIDE.height, player, rawDt);
+  jet.update(g.jetK >= 0 && (g.state === 'playing' || g.state === 'paused'), player, rawDt);
   if (boss.active) setWidth($('bossFill'), 'w:boss', (100 * (1 - boss.progress)).toFixed(0) + '%');
   sparks.update(dt);
   spray.update(dt);
