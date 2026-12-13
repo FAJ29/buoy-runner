@@ -15,6 +15,7 @@ const HIT = {
   barrel: { hw: 0.5, y0: 0, y1: 0.9, hd: 0.45 },     // rolls toward you: jump or dodge
   crane: { hw: 0.65, y0: 0.9, y1: 2.2, hd: 0.3 },    // swinging net: slide under or time it
   ship: { hw: 1, y0: 0, y1: 1.2, hd: 1.3 },          // wreck across 1-2 lanes: dodge or jump
+  tsunami: { hw: 1, y0: -2, y1: 0.05, hd: 1.5 },     // a big wave smashes 1-2 lanes away: dodge or jump the hole
   gull: { hw: 0.95, y0: 0.85, y1: 2.2, hd: 0.7 },    // low flock of seagulls: slide under or dodge
   snowball: { hw: 0.9, y0: 0, y1: 1.9, hd: 0.9 },    // snow only: giant snowball rolls at you, dodge it
   bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },         // rain only: lightning strikes the glowing lane
@@ -25,6 +26,7 @@ const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
 const BARREL_SPEED = 7;
 const CRANE = { pivotY: 5.2, reach: 3.5, amp: 0.56, w: 2.6 };
 const SHIP = { warn: 2.3, impact: 1.1, startOffset: 24 };
+const TSUNAMI = { warn: 2.7, impact: 1.1, startOffset: 30 };
 
 function obstacleGeometry(type) {
   const p = [];
@@ -322,6 +324,15 @@ export class Spawner {
         mesh = gullMeshes();
       } else if (type === 'bolt') {
         mesh = boltMeshes();
+      } else if (type === 'tsunami') {
+        // The wave, the holes it leaves in up to two lanes, and the same lane warnings as the ship.
+        mesh = new THREE.Group();
+        o.wave = this.makeWave();
+        o.wave.frustumCulled = false;
+        o.holes = [0, 1].map(() => { const h = new THREE.Mesh(this.geos.gap, vcMaterial); h.scale.set(1.12, 1, 1.5); h.receiveShadow = true; mesh.add(h); return h; });
+        mesh.add(o.wave);
+        o.markers = shipMeshes(this.markerMat).markers;
+        o.markers.forEach((m) => { this.scene.add(m); bendObject(m); });
       } else if (type === 'ship') {
         const s = shipMeshes(this.markerMat);
         mesh = s.boatMesh;
@@ -330,7 +341,7 @@ export class Spawner {
       } else {
         mesh = new THREE.Mesh(this.geos[type], vcMaterial);
       }
-      mesh.traverse((m) => { if (m.isMesh) m.castShadow = type !== 'gap'; });
+      mesh.traverse((m) => { if (m.isMesh) m.castShadow = type !== 'gap' && type !== 'tsunami'; });
       bendObject(mesh);
       this.scene.add(mesh);
       o.mesh = mesh;
@@ -396,6 +407,7 @@ export class Spawner {
     const w = this.weatherAt(d), wr = R();
     if (w && special && wr < 0.4) return w === 'rain' ? this._boltRow(z, d) : this._snowballRow(z, d);
     if (special && F.has('ship') && r < 0.14) return this._shipRow(z, d);
+    if (special && F.has('gull') && this.makeWave && r >= 0.4 && r < 0.52) return this._tsunamiRow(z, d);
     if (special && F.has('crane') && r < 0.26) return this._craneRow(z, d);
     if (special && F.has('barrel') && r < 0.4) return this._barrelRow(z, d);
 
@@ -496,6 +508,34 @@ export class Spawner {
     return 28;
   }
 
+  // A tsunami rolls in from one side and smashes one or two lanes out of the jetty, like the ship.
+  _tsunamiRow(z, d) {
+    const side = R() < 0.5 ? -1 : 1;           // -1: comes from the left
+    const lanesHit = R() < 0.5 ? 1 : 2;
+    const oz = z - 14;
+    const o = this._obstacle('tsunami', side < 0 ? 0 : 2, oz);
+    const edge = side * (lanesHit === 1 ? 1.1 : -1.1);          // the inner edge of the damage is a lane edge
+    Object.assign(o, { side, lanesHit, state: 'wait', after: 0, live: false });
+    o.cx = (edge + side * 3.7) / 2;
+    o.hit.hw = Math.abs(edge - side * 3.7) / 2;
+    o.mesh.position.set(0, 0, oz);
+    o.wave.rotation.y = side < 0 ? Math.PI : 0;                 // the face looks at the jetty
+    o.wave.position.set(side * TSUNAMI.startOffset, -0.75, 0);
+    o.wave.scale.set(1.15, 0.6, 1);
+    o.wave.visible = true;
+    const hitLanes = side < 0 ? [0, 1].slice(0, lanesHit) : [2, 1].slice(0, lanesHit);
+    o.holes.forEach((h, i) => { h.visible = false; if (i < hitLanes.length) h.position.set(LANES[hitLanes[i]], 0, 0); });
+    o.markers.forEach((m, i) => {
+      if (i < hitLanes.length) m.position.set(LANES[hitLanes[i]], 0.04, oz + 1.2);
+      m.visible = false;
+    });
+    o.hitLanes = hitLanes;
+    const safe = [0, 1, 2].filter((l) => !hitLanes.includes(l));
+    this._coinLine(pick(safe), oz, 7);
+    this.lastSpecial = d;
+    return 28;
+  }
+
   weatherAt(d) {
     for (const s of this.spells) if (d >= s.from && d < s.to) return s.type;
     return null;
@@ -530,7 +570,7 @@ export class Spawner {
   // Build one of every obstacle and compile its shaders up front, so the first
   // ship or crane of a run does not stall a frame.
   warm(renderer, camera, extra = []) {
-    const made = ['barrier', 'gate', 'block', 'gap', 'barrel', 'crane', 'ship', 'gull', 'snowball', 'bolt'].map((t) => this._obstacle(t, 1, -20));
+    const made = ['barrier', 'gate', 'block', 'gap', 'barrel', 'crane', 'ship', 'gull', 'snowball', 'bolt', ...(this.makeWave ? ['tsunami'] : [])].map((t) => this._obstacle(t, 1, -20));
     made.forEach((o) => o.markers?.forEach((m) => { m.visible = true; }));
     for (const p of this.pickups) p.mesh.visible = true;
     const hidden = extra.filter((o) => !o.visible);
@@ -600,7 +640,7 @@ export class Spawner {
       if (o.live && pb.maxX > o.cx - h.hw && pb.minX < o.cx + h.hw &&
           pb.maxZ > o.z - h.hd && pb.minZ < o.z + h.hd &&
           pb.maxY > h.y0 && pb.minY < h.y1) {
-        if (protectedRun && o.type !== 'gap') {
+        if (protectedRun && o.type !== 'gap' && o.type !== 'tsunami') {
           o.flying = true;
           o.vx = (o.cx - player.x || (Math.random() - 0.5)) * 6;
           o.vy = 9;
@@ -676,6 +716,30 @@ export class Spawner {
       } else {
         u.bolt.visible = t - o.strikeT < 0.35 || Math.sin((t - o.strikeT) * 40) > -0.3;
         u.strip.material.opacity = 0.6;
+      }
+    } else if (o.type === 'tsunami') {
+      const ttr = (pz - o.z) / Math.max(speed, 1), w = o.wave;
+      if (o.state === 'wait' && ttr <= TSUNAMI.warn) { o.state = 'warn'; on.tsunamiWarn?.(o); }
+      if (o.state === 'warn') {
+        const p = Math.min(1, (TSUNAMI.warn - ttr) / (TSUNAMI.warn - TSUNAMI.impact));
+        const e = p * p;
+        w.position.x = o.side * (4.2 + TSUNAMI.startOffset * (1 - e));
+        w.scale.y = 0.6 + 1.0 * e;                        // it rears up as it nears the jetty
+        const blink = Math.sin(t * 18) > -0.2;
+        o.markers.forEach((m, i) => { m.visible = i < o.hitLanes.length && blink; });
+        if (p >= 1) {
+          o.state = 'broken';
+          o.live = true;
+          o.markers.forEach((m) => { m.visible = false; });
+          o.holes.forEach((h, i) => { h.visible = i < o.hitLanes.length; });
+          on.tsunamiImpact?.(o);
+        }
+      } else if (o.state === 'broken' && w.visible) {
+        // The broken wave washes on across the jetty and sinks away.
+        o.after += dt;
+        w.position.x -= o.side * 11 * dt;
+        w.scale.y = Math.max(0, 1.6 * (1 - o.after / 0.8));
+        if (o.after > 0.8) w.visible = false;
       }
     } else if (o.type === 'ship') {
       const ttr = (pz - o.z) / Math.max(speed, 1);

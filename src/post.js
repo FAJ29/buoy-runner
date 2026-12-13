@@ -42,7 +42,7 @@ void main() {
 
 const FINAL = /* glsl */`
 uniform sampler2D tScene; uniform sampler2D tBloom;
-uniform float uBloom, uExposure, uVignette, uRadial, uSaturation, uFlash;
+uniform float uBloom, uExposure, uVignette, uRadial, uSaturation, uFlash, uWet, uTime, uAspect;
 varying vec2 vUv;
 // Khronos PBR Neutral: leaves mid-tones and hues alone, rolls bright values off instead of clipping.
 vec3 neutral(vec3 c) {
@@ -62,15 +62,42 @@ vec3 toSRGB(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// Water on the lens. Each cell of a grid may hold one drop that runs down its column. Returns how far
+// the picture behind the drop is pushed (xy) and how much drop there is (z).
+vec3 drops(vec2 uv, vec2 grid, float t, float amount) {
+  vec2 st = uv * grid;
+  float col = floor(st.x);
+  st.y += t * (0.12 + 0.5 * hash(vec2(col, 7.0))) + hash(vec2(col, 3.0)) * 9.0;
+  vec2 id = floor(st), gv = fract(st) - 0.5;
+  float n = hash(id);
+  if (hash(id + 17.0) > amount) return vec3(0.0);
+  vec2 p = gv - vec2((n - 0.5) * 0.6 + 0.04 * sin(st.y * 5.0 + n * 6.0), (fract(n * 7.3) - 0.5) * 0.5);
+  p.y *= grid.x / grid.y;                              // round, whatever the cell's shape
+  p.y *= p.y > 0.0 ? 0.75 : 1.0;                       // a little tail above
+  float size = 0.1 + 0.12 * fract(n * 13.7);
+  float d = length(p) / size;
+  float m = smoothstep(1.0, 0.75, d);
+  return vec3(-p / size * m * (0.35 + 0.65 * d), m);
+}
 void main() {
   vec2 off = vUv - 0.5;
-  vec3 c = texture2D(tScene, vUv).rgb;
+  vec2 uv = vUv;
+  float wet = 0.0;
+  if (uWet > 0.01) {
+    vec2 a = vec2(vUv.x * uAspect, vUv.y);
+    vec3 d1 = drops(a, vec2(7.0, 3.5), uTime, uWet * 0.55);
+    vec3 d2 = drops(a + 0.37, vec2(15.0, 9.0), uTime * 0.6, uWet * 0.45);
+    uv += d1.xy * 0.035 + d2.xy * 0.016;                // each drop is a small lens
+    wet = max(d1.z, d2.z);
+  }
+  vec3 c = texture2D(tScene, uv).rgb;
+  c *= 1.0 + wet * 0.12;
   if (uRadial > 0.001) {                       // speed boost: streak the picture out from the centre
     float amt = uRadial * 0.07 * dot(off, off) * 4.0;
     for (int i = 1; i < 6; i++) c += texture2D(tScene, vUv - off * amt * float(i)).rgb;
     c /= 6.0;
   }
-  c += texture2D(tBloom, vUv).rgb * uBloom;
+  c += texture2D(tBloom, uv).rgb * uBloom;
   c *= uExposure;
   c = neutral(c);
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -105,7 +132,7 @@ export class Post {
       { blending: THREE.AdditiveBlending, transparent: true });
     this.mFinal = mat(FINAL, {
       tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0.55 }, uExposure: { value: 1 },
-      uVignette: { value: 0.28 }, uRadial: { value: 0 }, uSaturation: { value: 1.08 }, uFlash: { value: 0 },
+      uVignette: { value: 0.28 }, uRadial: { value: 0 }, uSaturation: { value: 1.08 }, uFlash: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 },
     });
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.black.needsUpdate = true;
@@ -119,6 +146,7 @@ export class Post {
     w = Math.max(2, Math.floor(w)); h = Math.max(2, Math.floor(h));
     if (w === this.w && h === this.h && samples === this.samples && this.sceneRT) return;
     this.w = w; this.h = h; this.samples = samples;
+    this.mFinal.uniforms.uAspect.value = w / h;
     this.dispose();
     this.sceneRT = new THREE.WebGLRenderTarget(w, h, {
       type: this.type, samples, depthBuffer: true, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });

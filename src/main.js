@@ -169,10 +169,11 @@ atmosphere.update(TOD_FIXED ?? 0, weather, 0);
 resize();
 const spawner = new Spawner(scene, quality, particles);
 const spray = new Particles(scene, 200);
-const scenery = new Scenery(scene, spray, water.uniforms.uTime, (big) => {
+const scenery = new Scenery(scene, spray, water, (big) => {
   audio.splash(big);
-  if (big) { g.shake = Math.max(g.shake, 0.3); buzz(30); }
+  if (big) { g.shake = Math.max(g.shake, 0.3); buzz(30); g.lens = Math.max(g.lens || 0, 0.7); }
 });
+spawner.makeWave = () => new THREE.Mesh(scenery.waveGeo, scenery.waveMat);
 const boss = new Boss(scene, spawner, sparks, {
   warn() { toast('⚠ Rogue drone! Watch the red markers', 2.4); audio.horn(); buzz([40, 60, 40]); $('bossBar').classList.remove('hidden'); },
   drop() { audio.lane(); },
@@ -743,6 +744,21 @@ const events = {
     toast('⚠ Ship incoming! Watch the red lanes', 1.8);
     edgeWarn(o.side);
   },
+  tsunamiWarn(o) {
+    audio.horn();
+    toast('🌊 Tsunami! It will smash the red lanes', 2.0);
+    edgeWarn(o.side);
+  },
+  tsunamiImpact(o) {
+    edgeWarn(0);
+    audio.shipHit(); audio.splash(true);
+    g.shake = Math.max(g.shake, 0.65);
+    g.lens = 1;                                            // water hits the camera
+    buzz([30, 40, 60]);
+    particles.burst(o.cx, 0.5, o.z, 34, '#a8743f', { speed: 8, up: 9, size: 0.22, spread: 1.5 });
+    spray.burst(o.cx, 0.4, o.z, 46, '#ffffff', { speed: 7, up: 12, size: 0.3, life: 1.2, spread: 3 });
+    spray.burst(o.side * 3.8, -0.3, o.z, 30, '#bfe6f7', { speed: 5, up: 10, size: 0.24, life: 1.0, spread: 2.5 });
+  },
   shipImpact(o) {
     edgeWarn(0);
     audio.shipHit();
@@ -1223,6 +1239,10 @@ function update(rawDt) {
   water.update(player.z, g.real);
   // Picture effects: streaks during a speed boost, a white flash with lightning.
   const pu = post.u;
+  // Rain, and the splash of a tsunami or a whale, put running drops on the lens.
+  g.lens = Math.max(0, (g.lens || 0) - rawDt / 3.5);
+  pu.uWet.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.rain, g.lens)) - pu.uWet.value) * Math.min(1, rawDt * 3);
+  pu.uTime.value = g.real;
   pu.uRadial.value += ((g.powers.speed > 0 && g.state === 'playing' && !settings.reduceMotion ? 1 : 0) - pu.uRadial.value) * Math.min(1, rawDt * 6);
   pu.uFlash.value = weather.flash * 0.25;
   const sat = g.state === 'dying' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;

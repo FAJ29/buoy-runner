@@ -89,11 +89,18 @@ void main() {
     vec3 au = vec3(0.0);
     for (int i = 0; i < 2; i++) {
       float fi = float(i);
-      float line = 3.3 + fi * 2.1 + (0.5 + fi * 0.4) * sin(ap.x * (0.8 + fi * 0.5) + uTime * (0.13 + fi * 0.05) + fi * 2.0) + 0.22 * sin(ap.x * 2.3 - uTime * 0.21 + fi);
+      // The curtain's foot is a line that snakes and drifts; folds travel along it.
+      float line = 3.3 + fi * 2.1 + (0.55 + fi * 0.4) * sin(ap.x * (0.8 + fi * 0.5) + uTime * (0.5 + fi * 0.2) + fi * 2.0)
+        + 0.3 * sin(ap.x * 2.3 - uTime * 0.9 + fi) + 0.12 * sin(ap.x * 5.1 + uTime * 1.7 + fi * 3.0);
       float dv = line - ap.y;
-      float rays = texture2D(tNoise, vec2(ap.x * 0.21 + fi * 0.37 + uTime * 0.006, uTime * 0.011 + fi * 0.5)).b;
-      float body = smoothstep(0.0, 0.12, dv) * exp(-dv * (0.75 + fi * 0.15)) * (0.3 + 1.1 * smoothstep(0.25, 0.8, rays));
-      au += mix(vec3(0.12, 1.0, 0.45), vec3(0.55, 0.22, 1.0), smoothstep(0.3, 2.4, dv)) * body * (1.0 - fi * 0.35);
+      float rays = texture2D(tNoise, vec2(ap.x * 0.21 + fi * 0.37 + uTime * 0.03, uTime * 0.045 + fi * 0.5)).b;
+      float pulse = 0.75 + 0.25 * sin(ap.x * 1.3 - uTime * 1.4 + fi * 1.7);
+      float body = smoothstep(0.0, 0.12, dv) * exp(-dv * (0.75 + fi * 0.15)) * (0.3 + 1.1 * smoothstep(0.25, 0.8, rays)) * pulse;
+      // Green at the foot, light pink in the middle, purple at the top; the split wanders along the curtain.
+      float hue = dv + 0.35 * sin(ap.x * 0.9 + uTime * 0.6 + fi * 2.4);
+      vec3 tint = mix(vec3(0.12, 1.0, 0.45), vec3(1.0, 0.5, 0.78), smoothstep(0.1, 0.55, hue));
+      tint = mix(tint, vec3(0.55, 0.22, 1.0), smoothstep(0.9, 2.2, hue));
+      au += tint * body * (1.0 - fi * 0.3);
     }
     col += au * uAurora * 0.9 * smoothstep(0.02, 0.16, d.y);
   }

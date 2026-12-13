@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, cyl, merged, vcMaterial } from './geo.js';
-import { WATER_Y, WAVES } from './water.js';
+import { WATER_Y, WAVES, seaUniforms, seaMaterial } from './water.js';
+import { bendUniforms } from './bend.js';
 
 // Which stretch of the route a distance is in. The farther from shore, the stranger the sea: first the
 // coast, then floating solar, offshore wind, a shipping lane and the oil field. Past those the ice
@@ -64,7 +65,7 @@ export function pieceAt(k) {
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
 // A floating solar island in the hydroelastic style: a thin round membrane held by a floater ring,
-// with the panels lying on the membrane. The mesh is fine enough to bend, and solarMaterial moves
+// with the panels lying on the membrane. The mesh is fine enough to bend, and seaMaterial(true) moves
 // every vertex with the sea, so the island rides the swell and flexes with it.
 function solarGeometry() {
   const R = 9, p = [];
@@ -88,24 +89,6 @@ function solarGeometry() {
   g.computeBoundingSphere();
   return g;
 }
-function solarMaterial(uTime) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uSeaTime = uTime;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uSeaTime;\n${WAVES}`)
-      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-        vec2 seaSlope;
-        vec4 seaAt = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        float seaH = sea(seaAt.xz, uSeaTime, seaSlope);
-        // Lean the normal with the surface. The island only turns about Y, so the transpose undoes it.
-        objectNormal = normalize(objectNormal + (vec3(-seaSlope.x, 0.0, -seaSlope.y) * mat3(instanceMatrix)) * step(0.5, objectNormal.y));`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n        transformed.y += seaH;');
-  };
-  m.customProgramCacheKey = () => 'solar-membrane';
-  return m;
-}
-
 function towerGeometry() {
   const t = new THREE.CylinderGeometry(0.45, 0.85, 26, 10).translate(0, 13, 0);
   const c = new THREE.Color('#eef1f4'), n = t.attributes.position.count, col = new Float32Array(n * 3);
@@ -186,16 +169,110 @@ function lighthouseGeometry() {
   p.push(cyl(1.7, 0.3, '#2a2e36', -1, 15, 1, 10), cyl(0.9, 1.4, '#ffe08a', -1, 15.8, 1, 8), cyl(1.4, 0.5, D, -1, 16.7, 1, 8));
   return merged(p);
 }
-// A breaking wave with a surfer on its face. The surfer's nose points toward -Z.
+// A surfer, nose toward -Z, standing at the origin.
 function surferGeometry() {
   const K = '#f0c39a', W1 = '#ff6a00', W2 = '#1d4f9e';
   return merged([
-    box(3.4, 1.5, 12, '#2fa3c9', 2.2, 0.2, 0, 0, 0, 0.5), box(1.4, 0.5, 12, '#ffffff', 3.2, 1.25, 0), box(1.0, 0.4, 9, '#e8f7ff', 2.2, 0.9, 1.5),
-    box(0.6, 0.1, 2.3, '#f4f4ee', 0, 0.55, 0), box(0.6, 0.11, 0.4, W1, 0, 0.555, -0.6),
-    box(0.2, 0.55, 0.22, W2, 0, 0.9, -0.35, 0.25), box(0.2, 0.55, 0.22, W2, 0, 0.9, 0.35, -0.25),
-    box(0.34, 0.6, 0.5, W1, 0, 1.45, 0), box(0.3, 0.3, 0.3, K, 0, 1.92, -0.03),
-    box(0.14, 0.14, 0.6, K, 0, 1.6, -0.5), box(0.14, 0.14, 0.6, K, 0, 1.6, 0.5),
+    box(0.6, 0.1, 2.3, '#f4f4ee', 0, 0.05, 0), box(0.6, 0.11, 0.4, W1, 0, 0.055, -0.6),
+    box(0.2, 0.55, 0.22, W2, 0, 0.4, -0.35, 0.25), box(0.2, 0.55, 0.22, W2, 0, 0.4, 0.35, -0.25),
+    box(0.34, 0.6, 0.5, W1, 0, 0.95, 0), box(0.3, 0.3, 0.3, K, 0, 1.42, -0.03),
+    box(0.14, 0.14, 0.6, K, 0, 1.1, -0.5), box(0.14, 0.14, 0.6, K, 0, 1.1, 0.5),
   ]);
+}
+// A breaking wave as one smooth surface: a gentle back, a crest, a lip that curls over and a hollow
+// face. The crest runs along Z, the face looks toward -X, and the base lies on y = 0. The wave is
+// tallest in the middle and tapers to nothing at both ends. `foam` marks the lip and the ends.
+export function waveGeometry() {
+  const prof = new THREE.CatmullRomCurve3([[5.4, -0.12], [3.8, 0.2], [2.3, 0.85], [1.1, 1.55], [0.1, 2.0], [-0.8, 2.08], [-1.45, 1.8], [-1.6, 1.42],
+    [-1.15, 1.2], [-0.95, 0.75], [-1.4, 0.32], [-2.4, 0.06], [-3.8, -0.12]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
+  const NU = 30, NV = 26, LEN = 15, pos = [], foam = [], idx = [];
+  const pts = prof.getSpacedPoints(NU);
+  for (let j = 0; j <= NV; j++) {
+    const v = j / NV, env = Math.pow(Math.sin(Math.PI * v), 0.7);
+    for (let i = 0; i <= NU; i++) {
+      const q = pts[i], u = i / NU;
+      // Toward the ends the lip has not curled yet: pull the overhang back and lower the wave.
+      const x = q.x < 0 && q.y > 0.5 ? q.x * (0.35 + 0.65 * env) : q.x;
+      pos.push(x, q.y > 0 ? q.y * env : q.y, (v - 0.5) * LEN);
+      const lip = Math.max(0, 1 - Math.abs(u - 0.6) / 0.11);
+      foam.push(Math.min(1, lip * (0.5 + 0.5 * env) + (q.y > 0 ? Math.pow(1 - env, 2) * 0.9 : 0) + (u > 0.86 ? (u - 0.86) * 3 : 0)));
+    }
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+    const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('foam', new THREE.Float32BufferAttribute(foam, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+// Shades the wave like the sea itself: the same colours, sky reflection, sun glitter, ripples and fog.
+export function waveMaterial(water) {
+  const u = water.uniforms;
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { tRipple: u.tRipple, uTime: u.uTime, uSwellZone: u.uSwellZone, uBend: bendUniforms.uBend, uBendOrigin: bendUniforms.uBendOrigin,
+      uDeep: u.uDeep, uShallow: u.uShallow, uZenith: u.uZenith, uHorizon: u.uHorizon, uSunColor: u.uSunColor, uSunDir: u.uSunDir,
+      uFogColor: u.uFogColor, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uSun: u.uSun, uLight: u.uLight },
+    vertexShader: /* glsl */`
+      attribute float foam;
+      uniform float uTime; uniform vec2 uBend; uniform float uBendOrigin;
+      varying vec3 vWorld; varying vec3 vN; varying float vFoam; varying float vY; varying float vDepth;
+      ${WAVES}
+      void main() {
+        mat4 m = modelMatrix;
+        #ifdef USE_INSTANCING
+        m = m * instanceMatrix;
+        #endif
+        vec4 w = m * vec4(position, 1.0);
+        vec2 s;
+        w.y += sea(w.xz, uTime, s);          // the base rides the sea, so the foot of the wave meets the water
+        vN = normalize(mat3(m) * normal);
+        vFoam = foam; vY = position.y; vWorld = w.xyz;
+        float ahead = max(0.0, uBendOrigin - w.z);
+        w.xy += uBend * ahead * ahead;
+        vec4 mv = viewMatrix * w;
+        vDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D tRipple;
+      uniform vec3 uDeep, uShallow, uZenith, uHorizon, uSunColor, uSunDir, uFogColor;
+      uniform float uTime, uFogNear, uFogFar, uSun, uLight;
+      varying vec3 vWorld; varying vec3 vN; varying float vFoam; varying float vY; varying float vDepth;
+      void main() {
+        vec3 r1 = texture2D(tRipple, vWorld.xz * 0.11 + vec2(vWorld.y * 0.13, uTime * 0.05)).rgb;
+        vec3 r2 = texture2D(tRipple, vec2(vWorld.z * 0.31, vWorld.y * 0.22 - uTime * 0.16)).rgb;      // streaks running down the face
+        vec3 V = normalize(cameraPosition - vWorld);
+        vec3 N = normalize(vN);
+        if (dot(N, V) < 0.0) N = -N;
+        N = normalize(N + vec3(r1.r - 0.5, 0.0, r1.g - 0.5) * 0.35);
+        float nv = max(dot(N, V), 0.0);
+        float fres = 0.03 + 0.97 * pow(1.0 - nv, 5.0);
+        vec3 R = reflect(-V, N);
+        R.y = abs(R.y);
+        vec3 sky = mix(uHorizon, uZenith, pow(R.y, 0.45));
+        // Thin water near the crest lets light through: lighter and greener there.
+        float thin = smoothstep(0.7, 2.0, vY);
+        vec3 body = mix(uDeep, uShallow, clamp(0.3 + nv * 0.4 + thin * 0.6, 0.0, 1.0)) * uLight;
+        body += uShallow * vec3(0.5, 1.0, 0.8) * thin * 0.35 * uLight;
+        vec3 col = mix(body, sky, fres * 0.8);
+        float sr = max(dot(R, uSunDir), 0.0);
+        col += uSunColor * (pow(sr, 300.0) * 14.0 + pow(sr, 30.0) * 0.3) * uSun;
+        float foam = smoothstep(0.42, 0.72, vFoam + (r1.b - 0.5) * 0.7 + (r2.b - 0.5) * 0.35 * step(0.3, vY));
+        foam = max(foam, smoothstep(0.62, 0.75, r2.b) * smoothstep(0.4, 1.2, vY) * 0.45);
+        vec3 foamCol = (uHorizon * 0.55 + uSunColor * 0.5 + 0.15) * uLight;
+        col = mix(col, foamCol, clamp(foam, 0.0, 1.0) * 0.92);
+        col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, vDepth));
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
 }
 function sailboatGeometry() {
   const p = [box(1.8, 0.8, 5.2, '#f4f4ee', 0, 0.3, 0), box(1.4, 0.5, 1.4, '#1d4f9e', 0, 0.7, -3, 0, 0.78), box(1.5, 0.5, 1.6, '#c99258', 0, 0.95, 1.2), box(0.14, 7, 0.14, '#55607a', 0, 4.2, -0.3)];
@@ -279,8 +356,8 @@ const WINDOW = 9;        // beats kept on screen: one behind the bot, eight ahea
 const TINTS = ['#d8452f', '#2f7fd6', '#2fa35a', '#ff8a1f', '#f4f4ee', '#8a5ad6'].map((c) => new THREE.Color(c));
 
 export class Scenery {
-  // spray: a Particles pool for splashes. uTime: the sea's clock uniform. onSplash(big): sound and shake hook.
-  constructor(scene, spray, uTime, onSplash) {
+  // spray: a Particles pool for splashes. water: the sea, whose waves the floating pieces follow. onSplash(big): sound and shake hook.
+  constructor(scene, spray, water, onSplash) {
     this.spray = spray;
     this.onSplash = onSplash;
     const inst = (geo, mat, n) => {
@@ -293,6 +370,12 @@ export class Scenery {
     this.lightMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
     this.flameMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f });
     this.jellyMat = new THREE.MeshBasicMaterial({ color: 0x66e0ff });
+    const solar = ROUTE.findIndex((b) => b[0] === 'solar'), solarFrom = ROUTE.slice(0, solar).reduce((n, b) => n + b[1], 0);
+    seaUniforms.uSwellZone.value.set(solarFrom, solarFrom + ROUTE[solar][1]);
+    const bend = seaMaterial(true), heave = seaMaterial(false);
+    this.waveGeo = waveGeometry();
+    this.waveMat = waveMaterial(water);
+    const surfX = (k, t) => sd(k) * (10.5 + hash(k + 31) * 3 + Math.sin(t * 0.9 + k) * 1.0), surfZ = (k, t) => Math.sin(t * 0.5 + k) * 5;
     const sd = (k, j = 0) => ((k + j) % 2 ? -1 : 1);            // which side of the walkway
     const windX = (k, j) => sd(k, j) * (24 + hash(k * 2 + j + 3) * 28);
     const rigX = (k) => sd(k) * (30 + hash(k) * 14);
@@ -300,8 +383,8 @@ export class Scenery {
     // Each kind draws one piece: `per` copies in every beat that holds that piece. at() gives copy j of
     // beat k its place: o.x and o.y in the world, o.z along the route from the middle of the beat.
     this.kinds = [
-      { piece: 'solar', per: 3, geo: solarGeometry(), shadow: true, mat: solarMaterial(uTime),    // the shader adds the sea's height
-        at: (k, j, t, o) => { o.x = sd(k, j) * (15.5 + hash(k * 3 + j) * 8 + (j === 2 ? 22 : 0)); o.y = WATER_Y + 0.12; o.z = (j - 1) * 12; o.ry = hash(k + j + 9) * 3; } },
+      { piece: 'solar', per: 3, geo: solarGeometry(), shadow: true, mat: bend,    // the shader adds the sea's height
+        at: (k, j, t, o) => { o.x = sd(k, j) * (17.5 + hash(k * 3 + j) * 8 + (j === 2 ? 22 : 0)); o.y = WATER_Y + 0.12; o.z = (j - 1) * 12; o.ry = hash(k + j + 9) * 3; } },
       { piece: 'turbine', per: 2, geo: towerGeometry(),
         at: (k, j, t, o) => { o.x = windX(k, j); o.y = WATER_Y - 0.4; o.z = j * 18 - 9; } },
       { piece: 'turbine', per: 2, geo: rotorGeometry(),
@@ -312,12 +395,14 @@ export class Scenery {
         at: (k, j, t, o) => { o.x = sd(k) * (26 + hash(k + 11) * 22); o.y = WATER_Y - 0.5; o.ry = hash(k + 1) * 6; o.s = 0.9 + hash(k + 2) * 0.5; } },
       { piece: 'lighthouse', per: 1, geo: lighthouseGeometry(),
         at: (k, j, t, o) => { o.x = sd(k) * (30 + hash(k + 21) * 24); o.y = WATER_Y - 0.6; o.ry = hash(k + 5) * 6; } },
-      { piece: 'surfer', per: 1, geo: surferGeometry(),
-        at: (k, j, t, o) => { const side = sd(k); o.x = side * (9.5 + hash(k + 31) * 3 + Math.sin(t * 0.9 + k) * 1.2); o.y = WATER_Y + 0.15 + Math.sin(t * 2.1 + k) * 0.12;
-          o.z = Math.sin(t * 0.5 + k) * 6; o.ry = side > 0 ? 0 : Math.PI; } },
-      { piece: 'sailboat', per: 1, geo: sailboatGeometry(),
+      { piece: 'surfer', per: 1, geo: this.waveGeo, mat: this.waveMat,
+        at: (k, j, t, o) => { const side = sd(k); o.x = surfX(k, t) + side * 2.1; o.y = WATER_Y - 0.05; o.z = surfZ(k, t) + 1; o.ry = side > 0 ? 0 : Math.PI; } },
+      { piece: 'surfer', per: 1, geo: surferGeometry(), mat: heave,
+        at: (k, j, t, o) => { const side = sd(k); o.x = surfX(k, t); o.y = WATER_Y + 0.42 + Math.sin(t * 1.7 + k) * 0.1; o.z = surfZ(k, t) + Math.sin(t * 0.8 + k * 2.0) * 1.5;
+          o.ry = (side > 0 ? 0 : Math.PI) + Math.sin(t * 0.8 + k * 2.0 + 1.5) * 0.25; o.rz = -side * 0.22; } },
+      { piece: 'sailboat', per: 1, geo: sailboatGeometry(), mat: heave,
         at: (k, j, t, o) => { o.x = sd(k) * (15 + hash(k + 41) * 20); o.y = WATER_Y + Math.sin(t * 1.3 + k) * 0.1; o.ry = (hash(k + 6) - 0.5) * 1.2; o.rz = Math.sin(t * 1.1 + k) * 0.05; } },
-      { piece: 'barges', per: 3, geo: bargeGeometry(), tint: true,
+      { piece: 'barges', per: 3, geo: bargeGeometry(), mat: heave, tint: true,
         at: (k, j, t, o) => { o.x = sd(k, j) * (11 + hash(k * 3 + j) * 7); o.y = WATER_Y + Math.sin(t * 1.2 + k + j) * 0.06; o.z = (j - 1) * 13; o.ry = (hash(k * 3 + j + 2) - 0.5) * 0.3; } },
       { piece: 'crane', per: 1, geo: gantryGeometry(),
         at: (k, j, t, o) => { const side = sd(k); o.x = side * 22; o.y = WATER_Y; o.ry = side > 0 ? Math.PI : 0; } },
@@ -327,7 +412,7 @@ export class Scenery {
         at: (k, j, t, o) => { const side = sd(k); o.x = rigX(k) - side * 18; o.y = WATER_Y + 18.2 + Math.sin(t * 17 + k) * 0.2; o.z = -side * 5; o.ry = t * 3; o.s = 1 + Math.sin(t * 23 + k) * 0.12; } },
       { piece: 'icebergs', per: 3, geo: icebergGeometry(),
         at: (k, j, t, o) => { const h = k * 3 + j; o.x = sd(k, j) * (13 + hash(h) * 34); o.y = WATER_Y - 0.6 + Math.sin(t * 0.7 + h) * 0.1; o.z = (j - 1) * 13; o.ry = hash(h + 4) * 6; o.s = 0.8 + hash(h + 8) * 1.6; } },
-      { piece: 'floes', per: 2, geo: floeGeometry(),
+      { piece: 'floes', per: 2, geo: floeGeometry(), mat: heave,
         at: (k, j, t, o) => { const side = sd(k, j), h = k * 2 + j; o.x = side * (6.3 + hash(h + 1) * 2.4); o.y = WATER_Y + 0.05 + Math.sin(t * 1.3 + h) * 0.05; o.z = j * 20 - 10; o.ry = -side * (1.2 + Math.sin(t * 0.8 + h) * 0.25); } },
       { piece: 'kraken', per: 1, geo: krakenGeometry(),
         at: (k, j, t, o) => { const side = sd(k); o.x = krakenX(k); o.y = WATER_Y - 1.2 + Math.sin(t * 0.8 + k) * 0.5; o.ry = -side * 1.2; o.s = 1.5; } },
@@ -338,7 +423,7 @@ export class Scenery {
         at: (k, j, t, o) => { o.x = sd(k) * (13 + hash(k + 51) * 8); o.z = j * 6.5 - 6; o.y = WATER_Y - 0.6 + Math.sin(t * 1.8 + j * 1.3 + k) * 0.9; o.ry = Math.PI / 2; o.s = 1.1 - j * 0.12; } },
       { piece: 'serpent', per: 1, geo: serpentHeadGeometry(),
         at: (k, j, t, o) => { o.x = sd(k) * (13 + hash(k + 51) * 8); o.z = -12.5; o.y = WATER_Y - 1.4 + Math.sin(t * 1.8 - 1.3 + k) * 0.7; o.ry = Math.PI / 2; o.rx = Math.sin(t * 0.9 + k) * 0.12; o.s = 1.15; } },
-      { piece: 'ghost', per: 1, geo: ghostShipGeometry(),
+      { piece: 'ghost', per: 1, geo: ghostShipGeometry(), mat: heave,
         at: (k, j, t, o) => { o.x = sd(k) * (19 + hash(k + 61) * 16); o.y = WATER_Y - 0.9 + Math.sin(t * 0.7 + k) * 0.25; o.ry = (hash(k + 7) - 0.5) * 1.4; o.rz = 0.14 + Math.sin(t * 0.6 + k) * 0.06; o.rx = Math.sin(t * 0.5 + k) * 0.04; } },
       { piece: 'jelly', per: 5, geo: jellyGeometry(), mat: this.jellyMat,
         at: (k, j, t, o) => { const h = k * 5 + j; o.x = sd(k, j) * (5.6 + hash(h) * 9); o.z = (j - 2) * 7 + hash(h + 2) * 4; o.y = WATER_Y + 1.6 + hash(h + 4) * 3 + Math.sin(t * 1.4 + h) * 0.6;

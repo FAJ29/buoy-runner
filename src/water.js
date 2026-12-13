@@ -49,6 +49,7 @@ function rippleTexture(n = 128) {
 }
 
 export const WAVES = /* glsl */`
+uniform vec2 uSwellZone;      // distance from shore where the big swell starts and ends (the solar farm)
 // Four swells: xy = direction * wavenumber, z = height, w = speed.
 const vec4 W0 = vec4(0.19, 0.11, 0.085, 0.9);
 const vec4 W1 = vec4(-0.13, 0.27, 0.06, 1.2);
@@ -64,16 +65,41 @@ float swell(vec2 p, float t, out vec2 slope) {
   return h;
 }
 // The surface height that everything floating must agree on. The water is kept calm right at the
-// walkway so it never climbs over the pontoons, and a longer, taller swell rolls in the open sea.
+// walkway so it never climbs over the pontoons. A longer, taller swell rolls in the open sea, and
+// it is about three times taller through the solar farm, so the membranes there visibly flex.
 const vec4 W4 = vec4(0.07, 0.23, 0.2, 1.15);
 float sea(vec2 p, float t, out vec2 slope) {
   float k = 0.35 + 0.65 * smoothstep(3.0, 9.0, abs(p.x));
-  float far = smoothstep(9.0, 22.0, abs(p.x)) * W4.z;
+  float zone = smoothstep(uSwellZone.x - 50.0, uSwellZone.x + 30.0, -p.y) * (1.0 - smoothstep(uSwellZone.y - 30.0, uSwellZone.y + 50.0, -p.y));
+  float far = smoothstep(7.0, 19.0, abs(p.x)) * W4.z * (1.0 + 2.3 * zone);
   float a = dot(W4.xy, p) + t * W4.w;
   float h = swell(p, t, slope) * k + far * sin(a);
   slope = slope * k + far * W4.xy * cos(a);
   return h;
 }`;
+
+export const seaUniforms = { uSeaTime: { value: 0 }, uSwellZone: { value: new THREE.Vector2(1e6, 1e6) } };
+
+// A vertex-coloured material for things that float. perVertex true: every vertex takes the sea's
+// height, so the mesh bends with the waves (the solar membrane). false: the whole thing heaves with
+// the sea under its origin (boats, buoys). For instanced meshes only.
+export function seaMaterial(perVertex) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uSeaTime = seaUniforms.uSeaTime;
+    shader.uniforms.uSwellZone = seaUniforms.uSwellZone;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uSeaTime;\n${WAVES}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec2 seaSlope;
+        vec4 seaAt = modelMatrix * instanceMatrix * vec4(${perVertex ? 'position' : 'vec3(0.0)'}, 1.0);
+        float seaH = sea(seaAt.xz, uSeaTime, seaSlope) / length(instanceMatrix[1].xyz);
+        ${perVertex ? '// Lean the normal with the surface. The island only turns about Y, so the transpose undoes it.\n        objectNormal = normalize(objectNormal + (vec3(-seaSlope.x, 0.0, -seaSlope.y) * mat3(instanceMatrix)) * step(0.5, objectNormal.y));' : ''}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n        transformed.y += seaH;');
+  };
+  m.customProgramCacheKey = () => 'sea-' + perVertex;
+  return m;
+}
 
 const VERT = /* glsl */`
 uniform float uTime; uniform vec2 uBend; uniform float uBendOrigin;
@@ -148,7 +174,7 @@ export class Water {
     geo.rotateX(-Math.PI / 2);
     this.uniforms = {
       tRipple: { value: rippleTexture() },
-      uTime: { value: 0 }, uBend: bendUniforms.uBend, uBendOrigin: bendUniforms.uBendOrigin,
+      uTime: seaUniforms.uSeaTime, uSwellZone: seaUniforms.uSwellZone, uBend: bendUniforms.uBend, uBendOrigin: bendUniforms.uBendOrigin,
       uDeep: { value: new THREE.Color() }, uShallow: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() },
       uHorizon: { value: new THREE.Color() }, uSunColor: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uFogColor: { value: new THREE.Color() }, uFogNear: { value: 55 }, uFogFar: { value: 150 },

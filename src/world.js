@@ -6,8 +6,11 @@ import { box, longBox, cyl, cone, merged, vcMaterial } from './geo.js';
 
 const TILE = 24;
 const TILES = 8;
-import { WATER_Y } from './water.js';
-import { zoneAt } from './scenery.js';
+import { WATER_Y, seaMaterial } from './water.js';
+import { zoneAt, pieceAt, BEAT } from './scenery.js';
+
+// Pieces that leave the water beside the walkway free, so a buoy may float anywhere in their beat.
+const CLEAR = new Set(['open', 'turbine', 'sailboat', 'jelly']);
 
 // Deck looks, one per biome. Same shape and size, so lanes and collisions never change.
 const DECKS = {
@@ -85,7 +88,7 @@ export class World {
     }
 
     this.buoyCount = 16;
-    this.buoys = new THREE.InstancedMesh(buoyGeometry(), vcMaterial, this.buoyCount);
+    this.buoys = new THREE.InstancedMesh(buoyGeometry(), seaMaterial(false), this.buoyCount);
     this.buoyData = [];
     const red = new THREE.Color('#e8322e'), green = new THREE.Color('#1fa35a');
     for (let i = 0; i < this.buoyCount; i++) {
@@ -130,7 +133,9 @@ export class World {
 
   _placeBuoy(b, z) {
     const side = Math.random() < 0.5 ? -1 : 1;
-    b.x = side * (7 + Math.random() * 22);
+    // Beside a solar island, an island, a rig and the like, keep the buoy close to the walkway so it never sits on top.
+    const free = CLEAR.has(pieceAt(Math.floor((-z - 4) / BEAT))) && CLEAR.has(pieceAt(Math.floor((-z + 4) / BEAT)));
+    b.x = side * (free ? 7 + Math.random() * 22 : 6 + Math.random() * 1.6);
     b.z = z;
   }
 
