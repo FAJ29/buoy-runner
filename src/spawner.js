@@ -18,11 +18,12 @@ const HIT = {
   tsunami: { hw: 1, y0: -2, y1: 0.05, hd: 1.5 },     // a big wave smashes 1-2 lanes away: dodge or jump the hole
   gull: { hw: 0.95, y0: 0.85, y1: 2.2, hd: 0.7 },    // low flock of seagulls: slide under or dodge
   snowball: { hw: 0.9, y0: 0, y1: 1.9, hd: 0.9 },    // snow only: giant snowball rolls at you, dodge it
-  bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },         // rain only: lightning strikes the glowing lane
+  bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },
+  tentacle: { hw: 0.95, y0: 0, y1: 1.7, hd: 0.9 },   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
 };
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2 };
+const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 3 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
 
@@ -96,6 +97,26 @@ function gullMeshes() {
     g.add(b);
     g.userData.birds.push(b);
   }
+  return g;
+}
+
+// Kraken arm: a red strip over the lanes it will hit (the warning) and the arm, hinged at the deck edge.
+const TENTACLE = { strike: 1.25, fall: 0.16, len: 6.2 };
+function tentacleMeshes() {
+  const g = new THREE.Group();
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.04, 5, 1, 1, 4),
+    new THREE.MeshBasicMaterial({ color: '#ff3b5c', transparent: true, opacity: 0.45, depthWrite: false }));
+  strip.position.y = 0.05;
+  const P = '#8e2f52', S = '#f0b3c4', parts = [];
+  for (let i = 0; i < 7; i++) {
+    const w = 1.5 - i * 0.16, y = 0.45 + i * 0.9;
+    parts.push(box(w, 0.92, w, i % 2 ? P : '#a23a60', 0, y, 0));
+    parts.push(box(w * 0.45, 0.34, 0.14, S, 0, y, w / 2));
+    parts.push(box(w * 0.45, 0.34, 0.14, S, 0, y, -w / 2));
+  }
+  const arm = new THREE.Mesh(merged(parts), vcMaterial);
+  g.add(strip, arm);
+  g.userData = { strip, arm };
   return g;
 }
 
@@ -248,6 +269,7 @@ export function stageAt(d, diff) {
 
 export class Spawner {
   constructor(scene, quality, particles) {
+    this.zone = () => '';      // zone(d): scenery zone at distance d ('deep' has kraken arms), set by main.js
     this.lift = () => 0;      // lift(d): height of a wave ride at distance d, set by main.js
     this.scene = scene;
     this.quality = quality;
@@ -334,6 +356,8 @@ export class Spawner {
         mesh = gullMeshes();
       } else if (type === 'bolt') {
         mesh = boltMeshes();
+      } else if (type === 'tentacle') {
+        mesh = tentacleMeshes();
       } else if (type === 'tsunami') {
         // The wave, the holes it leaves in up to two lanes, and the same lane warnings as the ship.
         mesh = new THREE.Group();
@@ -420,6 +444,7 @@ export class Spawner {
     const special = d - this.lastSpecial > 70;
     const r = R();
     const w = this.weatherAt(d), wr = R();
+    if (special && this.zone(d) === 'deep' && R() < 0.5) return this._tentacleRow(z, d);
     if (w && special && wr < 0.4) return w === 'rain' ? this._boltRow(z, d) : this._snowballRow(z, d);
     if (special && F.has('ship') && r < 0.14) return this._shipRow(z, d);
     if (special && F.has('gull') && this.makeWave && r >= 0.4 && r < 0.52) return this._tsunamiRow(z, d);
@@ -564,6 +589,25 @@ export class Spawner {
     this._coinLine((lane + 1 + (R() < 0.5 ? 1 : 0)) % 3, z - 24);
     this.lastSpecial = d;
     return 24;
+  }
+
+  _tentacleRow(z, d) {
+    // From one side the arm covers the near lane, or the near and the middle lane. One lane stays free.
+    const side = R() < 0.5 ? -1 : 1, n = R() < 0.45 ? 2 : 1;
+    const o = this._obstacle('tentacle', side < 0 ? 0 : 2, z - 8);
+    const edge = LANES[2] + 1.5, inner = n === 2 ? -0.95 : LANES[2] - 0.95;      // measured from the centre line, on the arm's side
+    Object.assign(o, { live: false, struck: false, side, cx: side * (LANES[2] + 0.95 + inner) / 2, fallT: 0 });
+    o.hit.hw = (LANES[2] + 0.95 - inner) / 2;
+    const u = o.mesh.userData;
+    o.mesh.position.x = 0;
+    u.strip.visible = true;
+    u.strip.position.x = o.cx; u.strip.scale.x = (o.hit.hw * 2) / 1.9;
+    u.arm.position.set(side * edge, -7, 0);
+    u.arm.rotation.set(0, 0, 0);
+    u.arm.scale.set(1, (edge - inner + 0.3) / TENTACLE.len, 1);
+    this._coinLine(side < 0 ? 2 : 0, z - 8, 6);
+    this.lastSpecial = d;
+    return 16;
   }
 
   _boltRow(z, d) {
@@ -733,6 +777,27 @@ export class Spawner {
         u.wl.rotation.z = f; u.wr.rotation.z = -f;
       }
       if (pz - o.z < 40) { o.z += 3 * dt; o.mesh.position.z = o.z; }   // they flap toward you
+    } else if (o.type === 'tentacle') {
+      const u = o.mesh.userData;
+      const ttr = (pz - o.z) / Math.max(speed, 1);
+      if (!o.struck) {
+        u.strip.material.opacity = 0.3 + 0.3 * (Math.sin(t * 12) > 0 ? 1 : 0);
+        // It comes up out of the sea beside the walkway and sways while it waits.
+        u.arm.position.y = Math.min(-0.4, u.arm.position.y + 9 * dt * (ttr < TENTACLE.strike + 1.6 ? 1 : 0));
+        u.arm.rotation.z = -o.side * 0.12 + Math.sin(t * 3) * 0.06;
+        if (ttr <= TENTACLE.strike) { o.struck = true; o.fallT = 0; on.tentacleWarn?.(o); }
+      } else if (o.fallT < TENTACLE.fall) {
+        o.fallT += dt;
+        const k = Math.min(1, o.fallT / TENTACLE.fall);
+        u.arm.position.y = -0.4;
+        u.arm.rotation.z = o.side * (Math.PI / 2 - 0.1) * k * k;
+        if (k >= 1) {
+          o.live = true;
+          u.strip.material.opacity = 0.6;
+          this.particles?.burst(o.cx, 0.4, o.z, 20, '#e8f7ff', { speed: 6, up: 7, size: 0.16, life: 0.6 });
+          on.tentacle?.(o);
+        }
+      }
     } else if (o.type === 'bolt') {
       const u = o.mesh.userData;
       const ttr = (pz - o.z) / Math.max(speed, 1);

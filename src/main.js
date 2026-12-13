@@ -14,7 +14,7 @@ import { bendObject, updateBend } from './bend.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
 import { Atmosphere } from './atmosphere.js';
-import { Scenery, ZONE_TEXT } from './scenery.js';
+import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
 import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt } from './ride.js';
@@ -193,6 +193,7 @@ const scenery = new Scenery(scene, spray, water, (big) => {
 const ride = new WaveRide(scene, scenery.waveGeo, scenery.waveMat);
 const jet = new JetSki(scene);
 const rideNow = () => (g.mode === 'tutorial' ? 0 : rideLift(g.distance));
+spawner.zone = (d) => (g.mode === 'tutorial' ? '' : zoneAt(d));
 spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
 const taps = new Taps(scene, camera, sparks, {
@@ -312,7 +313,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0 });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -493,7 +494,7 @@ function currents(dt) {
 }
 
 // Jet ski: nothing stops it. An obstacle is a ramp: up it goes, with a flip and a few coins.
-const RAMP_KNOCK = new Set(['barrier', 'gate', 'block', 'barrel', 'crane', 'gull', 'snowball']);
+const RAMP_KNOCK = new Set(['barrier', 'gate', 'block', 'barrel', 'crane', 'gull', 'snowball']);      // not ship, hole, bolt, tentacle
 function jetEvents(dt) {
   const k = g.mode === 'tutorial' ? -1 : jetAt(g.distance);
   if (k >= 0 && g.jetK !== k) {
@@ -929,6 +930,16 @@ const events = {
     if (!settings.reduceMotion) g.hitstop = 0.09;   // a beat of slow motion sells the close call
     audio.near();
     if (!player.act) player.play('look', { side });
+  },
+  tentacleWarn() {
+    if (!g.krakenSeen) { g.krakenSeen = true; toast('🐙 Something is awake down there…', 2.6); }
+  },
+  tentacle(o) {
+    later(1, () => audio.shipHit());
+    g.shake = Math.max(g.shake, 0.4);
+    g.heavyT = 1.2;
+    buzz(30);
+    spray.burst(o.side * 3.8, -0.2, o.z, 22, '#bfe6f7', { speed: 5, up: 9, size: 0.22, life: 0.9, spread: 2 });
   },
   bolt(o) {
     audio.thunder();
