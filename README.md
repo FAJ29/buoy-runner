@@ -70,6 +70,8 @@ the checks keep scores humanly possible rather than cheat-proof.
 - **Rogue drone.** From 1500 m, and every 1700 m after that, a cargo drone flies ahead for 620 m and drops crates, bars and gates onto lanes marked in red. Outlast it for 100 coins.
 - **The farther from shore, the stranger the sea.** The coast (0 to 200 m) has islands, surfers, sailing boats and a lighthouse. Then come the floating solar farm (200 m), the offshore wind park (800 m), a shipping lane with barges and cranes (1450 m) and the oil field (1800 m, steel deck, rigs with burning flares). Past 2550 m an ice field (icebergs, penguins on floes) and the deep take turns: a kraken, a sea serpent, a ghost ship and glowing jellyfish.
 - **Evenly dealt scenery.** Each 40 m of route holds one piece or open water. Pieces are dealt by share, not rolled, so open water is always the largest share (about a third to a half), nothing comes twice in a row, and a few turbines already stand among the solar islands.
+- **Hydroelastic floating solar.** Each solar island is a thin round membrane in a floater ring, with the panels lying on the membrane. The graphics chip moves every point of it with the same wave function as the sea, so the island rides the swell and flexes with it.
+- **Aurora.** A green and violet aurora shows from dusk and through the night. It is strongest over the ice field and the deep.
 - **Wildlife.** A whale breaches every 500 m and dolphin pods leap beside the walkway.
 - Biomes and wildlife are for show only: lanes, obstacles and collisions stay the same, so challenge links stay fair.
 

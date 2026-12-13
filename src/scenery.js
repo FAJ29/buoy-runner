@@ -2,8 +2,9 @@
 // of dolphins and the whale that breaches at each milestone. All of it is for show: nothing here can be hit, and
 // none of it uses the course's seeded random numbers, so challenge courses stay the same.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, cyl, merged, vcMaterial } from './geo.js';
-import { WATER_Y } from './water.js';
+import { WATER_Y, WAVES } from './water.js';
 
 // Which stretch of the route a distance is in. The farther from shore, the stranger the sea: first the
 // coast, then floating solar, offshore wind, a shipping lane and the oil field. Past those the ice
@@ -62,24 +63,47 @@ export function pieceAt(k) {
 
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
+// A floating solar island in the hydroelastic style: a thin round membrane held by a floater ring,
+// with the panels lying on the membrane. The mesh is fine enough to bend, and solarMaterial moves
+// every vertex with the sea, so the island rides the swell and flexes with it.
 function solarGeometry() {
   const R = 9, p = [];
-  const ring = new THREE.TorusGeometry(R, 0.42, 6, 28).rotateX(Math.PI / 2);
-  ring.deleteAttribute('uv');
-  const c = new THREE.Color('#23272e'), n = ring.attributes.position.count, col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
-  ring.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  p.push(ring);
-  p.push(cyl(R - 0.3, 0.06, '#a9b6c2', 0, 0.02, 0, 28));                 // the membrane
-  // Rows of panels across the circle, with service gaps.
+  const paint = (g, color) => {
+    g.deleteAttribute('uv');
+    const c = new THREE.Color(color), n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g.index ? g.toNonIndexed() : g;
+  };
+  p.push(paint(new THREE.TorusGeometry(R, 0.42, 6, 36).rotateX(Math.PI / 2), '#23272e'));
+  p.push(paint(new THREE.RingGeometry(0.01, R - 0.2, 36, 6).rotateX(-Math.PI / 2).translate(0, 0.05, 0), '#a9b6c2'));   // the membrane
+  // Rows of separate panels across the circle, with service gaps.
   for (let z = -R + 1.6; z <= R - 1.6; z += 1.5) {
     const half = Math.sqrt(Math.max(0, (R - 1) ** 2 - z * z));
-    for (const s of [-1, 1]) {
-      const len = half - 0.45;
-      if (len > 0.8) p.push(box(len, 0.07, 1.15, '#1d4f9e', s * (0.45 + len / 2), 0.09, z));
-    }
+    const n = Math.floor((half - 0.45) / 1.9);
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) p.push(paint(new THREE.BoxGeometry(1.75, 0.07, 1.15).translate(s * (0.45 + 0.95 + i * 1.9), 0.11, z), '#1d4f9e'));
   }
-  return merged(p.map((g) => { g.deleteAttribute('uv'); return g; }));
+  const g = mergeGeometries(p, false);
+  p.forEach((q) => q.dispose());
+  g.computeBoundingSphere();
+  return g;
+}
+function solarMaterial(uTime) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uSeaTime = uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uSeaTime;\n${WAVES}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec2 seaSlope;
+        vec4 seaAt = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        float seaH = sea(seaAt.xz, uSeaTime, seaSlope);
+        // Lean the normal with the surface. The island only turns about Y, so the transpose undoes it.
+        objectNormal = normalize(objectNormal + (vec3(-seaSlope.x, 0.0, -seaSlope.y) * mat3(instanceMatrix)) * step(0.5, objectNormal.y));`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n        transformed.y += seaH;');
+  };
+  m.customProgramCacheKey = () => 'solar-membrane';
+  return m;
 }
 
 function towerGeometry() {
@@ -255,8 +279,8 @@ const WINDOW = 9;        // beats kept on screen: one behind the bot, eight ahea
 const TINTS = ['#d8452f', '#2f7fd6', '#2fa35a', '#ff8a1f', '#f4f4ee', '#8a5ad6'].map((c) => new THREE.Color(c));
 
 export class Scenery {
-  // spray: a Particles pool for splashes. onSplash(big): sound and shake hook.
-  constructor(scene, spray, onSplash) {
+  // spray: a Particles pool for splashes. uTime: the sea's clock uniform. onSplash(big): sound and shake hook.
+  constructor(scene, spray, uTime, onSplash) {
     this.spray = spray;
     this.onSplash = onSplash;
     const inst = (geo, mat, n) => {
@@ -276,9 +300,8 @@ export class Scenery {
     // Each kind draws one piece: `per` copies in every beat that holds that piece. at() gives copy j of
     // beat k its place: o.x and o.y in the world, o.z along the route from the middle of the beat.
     this.kinds = [
-      { piece: 'solar', per: 3, geo: solarGeometry(), shadow: true,
-        at: (k, j, t, o) => { const ph = hash(k * 3 + j + 0.5) * 6; o.x = sd(k, j) * (15.5 + hash(k * 3 + j) * 8 + (j === 2 ? 22 : 0)); o.y = WATER_Y + 0.22 + Math.sin(t * 1.1 + ph) * 0.05;
-          o.z = (j - 1) * 12; o.ry = hash(k + j + 9) * 3; o.rx = Math.sin(t * 0.9 + ph) * 0.012; o.rz = Math.cos(t * 0.8 + ph) * 0.012; } },
+      { piece: 'solar', per: 3, geo: solarGeometry(), shadow: true, mat: solarMaterial(uTime),    // the shader adds the sea's height
+        at: (k, j, t, o) => { o.x = sd(k, j) * (15.5 + hash(k * 3 + j) * 8 + (j === 2 ? 22 : 0)); o.y = WATER_Y + 0.12; o.z = (j - 1) * 12; o.ry = hash(k + j + 9) * 3; } },
       { piece: 'turbine', per: 2, geo: towerGeometry(),
         at: (k, j, t, o) => { o.x = windX(k, j); o.y = WATER_Y - 0.4; o.z = j * 18 - 9; } },
       { piece: 'turbine', per: 2, geo: rotorGeometry(),

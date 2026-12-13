@@ -48,7 +48,7 @@ function rippleTexture(n = 128) {
   return t;
 }
 
-const WAVES = /* glsl */`
+export const WAVES = /* glsl */`
 // Four swells: xy = direction * wavenumber, z = height, w = speed.
 const vec4 W0 = vec4(0.19, 0.11, 0.085, 0.9);
 const vec4 W1 = vec4(-0.13, 0.27, 0.06, 1.2);
@@ -62,6 +62,17 @@ float swell(vec2 p, float t, out vec2 slope) {
   a = dot(W2.xy, p) + t * W2.w; h += W2.z * sin(a); slope += W2.z * W2.xy * cos(a);
   a = dot(W3.xy, p) + t * W3.w; h += W3.z * sin(a); slope += W3.z * W3.xy * cos(a);
   return h;
+}
+// The surface height that everything floating must agree on. The water is kept calm right at the
+// walkway so it never climbs over the pontoons, and a longer, taller swell rolls in the open sea.
+const vec4 W4 = vec4(0.07, 0.23, 0.2, 1.15);
+float sea(vec2 p, float t, out vec2 slope) {
+  float k = 0.35 + 0.65 * smoothstep(3.0, 9.0, abs(p.x));
+  float far = smoothstep(9.0, 22.0, abs(p.x)) * W4.z;
+  float a = dot(W4.xy, p) + t * W4.w;
+  float h = swell(p, t, slope) * k + far * sin(a);
+  slope = slope * k + far * W4.xy * cos(a);
+  return h;
 }`;
 
 const VERT = /* glsl */`
@@ -71,9 +82,7 @@ ${WAVES}
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vec2 s;
-  // Keep the water calm right at the walkway so it never climbs over the pontoons.
-  float calm = smoothstep(3.0, 9.0, abs(w.x));
-  vH = swell(w.xz, uTime, s) * (0.35 + 0.65 * calm);
+  vH = sea(w.xz, uTime, s);
   w.y += vH;
   vWorld = w.xyz;
   float ahead = max(0.0, uBendOrigin - w.z);
@@ -92,7 +101,10 @@ ${WAVES}
 void main() {
   vec2 p = vWorld.xz;
   vec2 s;
+  vec2 s2;
   swell(p, uTime, s);
+  sea(p, uTime, s2);
+  s += s2 - s * (0.35 + 0.65 * smoothstep(3.0, 9.0, abs(p.x)));      // add only the open-sea swell to the old shading
   vec3 r1 = texture2D(tRipple, p * 0.085 + vec2(uTime * 0.021, uTime * 0.013)).rgb;
   #ifdef LOW
   vec2 rip = (r1.rg - 0.5) * 2.0;

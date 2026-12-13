@@ -56,7 +56,7 @@ void main() {
 
 const SKY_FRAG = /* glsl */`
 uniform vec3 uZenith, uHorizon, uSunColor, uSunDir, uCloudLit, uCloudShade;
-uniform float uTime, uStars, uCloud, uDisc, uFlash;
+uniform float uTime, uStars, uCloud, uDisc, uFlash, uAurora;
 uniform sampler2D tNoise;
 varying vec3 vDir;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -81,6 +81,21 @@ void main() {
     float star = step(0.94, r) * smoothstep(0.06, 0.0, length(c));
     star *= 0.8 + 0.2 * sin(uTime * (0.6 + r * 1.2) + r * 60.0);
     col += vec3(0.9, 0.95, 1.0) * star * uStars * 1.8 * smoothstep(0.08, 0.4, d.y);
+  }
+  // Aurora: two curtains ahead of the bot, each a wavy line on the sky with a sharp lower edge,
+  // rays that fade upward, green below and violet above. Clouds are drawn over it.
+  if (uAurora > 0.01 && d.y > 0.02) {
+    vec2 ap = vec2(d.x, -d.z) / (d.y + 0.22);
+    vec3 au = vec3(0.0);
+    for (int i = 0; i < 2; i++) {
+      float fi = float(i);
+      float line = 3.3 + fi * 2.1 + (0.5 + fi * 0.4) * sin(ap.x * (0.8 + fi * 0.5) + uTime * (0.13 + fi * 0.05) + fi * 2.0) + 0.22 * sin(ap.x * 2.3 - uTime * 0.21 + fi);
+      float dv = line - ap.y;
+      float rays = texture2D(tNoise, vec2(ap.x * 0.21 + fi * 0.37 + uTime * 0.006, uTime * 0.011 + fi * 0.5)).b;
+      float body = smoothstep(0.0, 0.12, dv) * exp(-dv * (0.75 + fi * 0.15)) * (0.3 + 1.1 * smoothstep(0.25, 0.8, rays));
+      au += mix(vec3(0.12, 1.0, 0.45), vec3(0.55, 0.22, 1.0), smoothstep(0.3, 2.4, dv)) * body * (1.0 - fi * 0.35);
+    }
+    col += au * uAurora * 0.9 * smoothstep(0.02, 0.16, d.y);
   }
   if (d.y > 0.0) {
     vec2 cp = d.xz / (d.y + 0.12) * 1.35 + vec2(uTime * 0.012, uTime * 0.004);
@@ -108,6 +123,7 @@ export class Atmosphere {
     this.now.dir = new THREE.Vector3();
     this.fog = new THREE.Color();
     this.night = 0;
+    this.aurora = 0.6;        // how strong the aurora is at full night, 0..1; the game raises it far from shore
     this.sky = new THREE.Mesh(
       new THREE.IcosahedronGeometry(1, 3),
       new THREE.ShaderMaterial({
@@ -115,7 +131,7 @@ export class Atmosphere {
         uniforms: {
           uZenith: { value: this.now.zen }, uHorizon: { value: this.fog }, uSunColor: { value: new THREE.Color() },
           uSunDir: { value: this.now.dir }, uCloudLit: { value: this.now.cloudLit }, uCloudShade: { value: this.now.cloudShade },
-          tNoise: { value: water.uniforms.tRipple.value }, uTime: { value: 0 }, uStars: { value: 0 }, uCloud: { value: CLEAR.cloud }, uDisc: { value: 1 }, uFlash: { value: 0 },
+          tNoise: { value: water.uniforms.tRipple.value }, uTime: { value: 0 }, uStars: { value: 0 }, uCloud: { value: CLEAR.cloud }, uDisc: { value: 1 }, uFlash: { value: 0 }, uAurora: { value: 0 },
         },
       }),
     );
@@ -182,6 +198,7 @@ export class Atmosphere {
     su.uCloud.value = CLEAR.cloud + (RAIN.cloud - CLEAR.cloud) * ar + (SNOW.cloud - CLEAR.cloud) * as;
     su.uDisc.value = n.disc * clearSky;
     su.uFlash.value = flash;
+    su.uAurora.value = this.aurora * clearSky * Math.min(1, Math.max(0, (n.night - 0.55) / 0.4)) ** 2;
 
     this.water.setEnv({ deep: n.deep, shallow: n.shallow, zenith: n.zen, horizon: this.fog, sunColor: n.sun, sunDir: n.dir,
       sun: n.disc * clearSky * (n.night > 0.9 ? 0.55 : 1), light, fog, rain: ar });

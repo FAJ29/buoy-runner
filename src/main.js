@@ -169,7 +169,7 @@ atmosphere.update(TOD_FIXED ?? 0, weather, 0);
 resize();
 const spawner = new Spawner(scene, quality, particles);
 const spray = new Particles(scene, 200);
-const scenery = new Scenery(scene, spray, (big) => {
+const scenery = new Scenery(scene, spray, water.uniforms.uTime, (big) => {
   audio.splash(big);
   if (big) { g.shake = Math.max(g.shake, 0.3); buzz(30); }
 });
@@ -1216,6 +1216,7 @@ function update(rawDt) {
   if (scenery.zone !== g.zone) { g.zone = scenery.zone; if (g.state === 'playing' && ZONE_TEXT[g.zone]) toast(ZONE_TEXT[g.zone], 2.2); }
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
+  atmosphere.aurora += ((g.zone === 'ice' || g.zone === 'deep' ? 1 : 0.6) - atmosphere.aurora) * Math.min(1, rawDt * 0.5);
   atmosphere.update(g.todStart + g.distance / DAY_LENGTH, weather, g.real);
   spawner.coinMat.emissiveIntensity = 1 + atmosphere.night * 1.6;
   world.update(dt, player.z, g.t);
