@@ -588,6 +588,14 @@ export class Spawner {
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     renderer.compile(this.scene, camera);
+    if (target) {
+      // Then really draw it all once into the off-screen surface, with nothing culled. That sends every
+      // mesh and texture to the graphics chip and compiles the shadow shaders too. Nothing reaches the screen.
+      const culled = [];
+      this.scene.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+      renderer.render(this.scene, camera);
+      culled.forEach((o) => { o.frustumCulled = true; });
+    }
     renderer.setRenderTarget(before);
     hidden.forEach((o) => { o.visible = false; });
     made.forEach((o) => this._release(o));

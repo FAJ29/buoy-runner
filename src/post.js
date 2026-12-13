@@ -40,27 +40,12 @@ void main() {
   gl_FragColor = vec4(c * (uGain / 16.0), 1.0);
 }`;
 
-const FINAL = /* glsl */`
-uniform sampler2D tScene; uniform sampler2D tBloom;
-uniform float uBloom, uExposure, uVignette, uRadial, uSaturation, uFlash, uWet, uTime, uAspect;
+// The lens drops are worked out in a small texture (DROP_W x DROP_H), not for every pixel of the screen:
+// about 30 times less work at phone resolution. xy: how far the picture is pushed, z: how much drop.
+const DROP_W = 256, DROP_H = 512;
+const DROPS = /* glsl */`
+uniform float uWet, uTime, uAspect;
 varying vec2 vUv;
-// Khronos PBR Neutral: leaves mid-tones and hues alone, rolls bright values off instead of clipping.
-vec3 neutral(vec3 c) {
-  float x = min(c.r, min(c.g, c.b));
-  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-  c -= offset;
-  float peak = max(c.r, max(c.g, c.b));
-  if (peak < 0.76) return c;
-  float d = 0.24;
-  float newPeak = 1.0 - d * d / (peak + d - 0.76);
-  c *= newPeak / peak;
-  float g = 1.0 - 1.0 / (0.15 * (peak - newPeak) + 1.0);
-  return mix(c, vec3(newPeak), g);
-}
-vec3 toSRGB(vec3 c) {
-  c = clamp(c, 0.0, 1.0);
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-}
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 // Water on the lens. Each cell of a grid may hold one drop that runs down its column. Returns how far
 // the picture behind the drop is pushed (xy) and how much drop there is (z).
@@ -80,15 +65,42 @@ vec3 drops(vec2 uv, vec2 grid, float t, float amount) {
   return vec3(-p / size * m * (0.35 + 0.65 * d), m);
 }
 void main() {
+  vec2 a = vec2(vUv.x * uAspect, vUv.y);
+  vec3 d1 = drops(a, vec2(7.0, 3.5), uTime, uWet * 0.55);
+  vec3 d2 = drops(a + 0.37, vec2(15.0, 9.0), uTime * 0.6, uWet * 0.45);
+  gl_FragColor = vec4((d1.xy * 0.035 + d2.xy * 0.016) / 0.1 + 0.5, max(d1.z, d2.z), 1.0);
+}`;
+
+const FINAL = /* glsl */`
+uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tDrops;
+uniform float uBloom, uExposure, uVignette, uRadial, uSaturation, uFlash, uWet;
+varying vec2 vUv;
+// Khronos PBR Neutral: leaves mid-tones and hues alone, rolls bright values off instead of clipping.
+vec3 neutral(vec3 c) {
+  float x = min(c.r, min(c.g, c.b));
+  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  c -= offset;
+  float peak = max(c.r, max(c.g, c.b));
+  if (peak < 0.76) return c;
+  float d = 0.24;
+  float newPeak = 1.0 - d * d / (peak + d - 0.76);
+  c *= newPeak / peak;
+  float g = 1.0 - 1.0 / (0.15 * (peak - newPeak) + 1.0);
+  return mix(c, vec3(newPeak), g);
+}
+vec3 toSRGB(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
   vec2 off = vUv - 0.5;
   vec2 uv = vUv;
   float wet = 0.0;
-  if (uWet > 0.01) {
-    vec2 a = vec2(vUv.x * uAspect, vUv.y);
-    vec3 d1 = drops(a, vec2(7.0, 3.5), uTime, uWet * 0.55);
-    vec3 d2 = drops(a + 0.37, vec2(15.0, 9.0), uTime * 0.6, uWet * 0.45);
-    uv += d1.xy * 0.035 + d2.xy * 0.016;                // each drop is a small lens
-    wet = max(d1.z, d2.z);
+  if (uWet > 0.01) {                              // the drops come ready-made from a small texture: one read per pixel
+    vec3 d = texture2D(tDrops, vUv).rgb;
+    uv += (d.xy - 0.5) * 0.1;                     // each drop is a small lens
+    wet = d.z;
   }
   vec3 c = texture2D(tScene, uv).rgb;
   c *= 1.0 + wet * 0.12;
@@ -132,8 +144,13 @@ export class Post {
       { blending: THREE.AdditiveBlending, transparent: true });
     this.mFinal = mat(FINAL, {
       tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0.55 }, uExposure: { value: 1 },
-      uVignette: { value: 0.28 }, uRadial: { value: 0 }, uSaturation: { value: 1.08 }, uFlash: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 },
+      uVignette: { value: 0.28 }, uRadial: { value: 0 }, uSaturation: { value: 1.08 }, uFlash: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, tDrops: { value: null },
     });
+    // Made once and kept: nothing is allocated when the rain starts.
+    this.dropRT = new THREE.WebGLRenderTarget(DROP_W, DROP_H, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    this.mDrops = mat(DROPS, { uWet: this.mFinal.uniforms.uWet, uTime: this.mFinal.uniforms.uTime, uAspect: this.mFinal.uniforms.uAspect });
+    this.mFinal.uniforms.tDrops.value = this.dropRT.texture;
+    this.dropsReady = false;
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.black.needsUpdate = true;
     this.quad = new THREE.Mesh(tri, this.mPre);
@@ -185,6 +202,12 @@ export class Post {
       this._pass(this.mPre, this.sceneRT, m[0]);
       for (let i = 1; i < m.length; i++) this._pass(this.mDown, m[i - 1], m[i]);
       for (let i = m.length - 1; i > 1; i--) this._pass(this.mUp, m[i], m[i - 1]);   // stop at quarter size: the glow is soft anyway
+    }
+    if (this.u.uWet.value > 0.01 || !this.dropsReady) {      // the first frame draws it once, so its shader is ready before any rain
+      this.dropsReady = true;
+      this.quad.material = this.mDrops;
+      r.setRenderTarget(this.dropRT);
+      r.render(this.quad, this.cam);
     }
     this.u.tScene.value = this.sceneRT.texture;
     this.u.tBloom.value = this.bloom ? this.mips[1].texture : this.black;

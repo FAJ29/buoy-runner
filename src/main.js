@@ -317,6 +317,12 @@ function newRun() {
   hud(true);
 }
 
+// Builds, compiles and draws once (off screen) everything a run can show. Run at load, at every Play
+// and when the app comes back from the background, where iOS may have dropped what was prepared.
+function warmAll() {
+  if (!player) return;
+  spawner.warm(renderer, camera, Q().low ? null : post.sceneRT);
+}
 function startRun(mode = g.mode) {
   g.mode = mode === 'challenge' && !challenge ? 'normal' : mode;
   pwa.goFullscreen();
@@ -326,6 +332,7 @@ function startRun(mode = g.mode) {
   g.ticket = g.mode === 'tutorial' ? null : board.startTicket(g.mode === 'daily' ? 'daily:' + today() : (g.mode === 'challenge' && challenge ? challenge.diff : g.diffKey));
   audio.unlock();
   audio.setPaused(false);
+  warmAll();          // behind the Play press: everything the run can show is ready before the first step
   newRun();
   g.introT = 0;
   player.play('intro');
@@ -421,6 +428,9 @@ function showTarget() {
   const on = g.mode === 'challenge' && !!challenge;
   $('targetStat').classList.toggle('hidden', !on);
 }
+let hudTick = 0;
+const setWidth = (el, key, v) => { if (hudCache[key] !== v) { hudCache[key] = v; el.style.width = v; } };
+const setHidden = (el, key, v) => { if (hudCache[key] !== v) { hudCache[key] = v; el.classList.toggle('hidden', v); } };
 function hud(force) {
   if (force) showTarget();
   if (force) for (const k in hudCache) delete hudCache[k];
@@ -429,14 +439,14 @@ function hud(force) {
   setText('dist', Math.floor(g.distance) + ' m');
   if (g.mode === 'challenge' && challenge) setText('target', g.score > challenge.score ? 'Beaten!' : String(challenge.score));
   const m = mult();
-  $('mult').classList.toggle('hidden', m <= 1);
+  setHidden($('mult'), 'h:mult', m <= 1);
   if (m > 1) setText('mult', '×' + m);
-  if (g.flow > 0) $('flowFill').style.width = (100 * g.flowT / FLOW_TIME).toFixed(0) + '%';
-  $('lifeBadge').classList.toggle('hidden', !(g.lives > 0));
-  for (const [k, r] of Object.entries(powerRows)) {
-    const left = g.powers[k];
-    r.row.classList.toggle('hidden', !(left > 0));
-    if (left > 0) r.fill.style.width = Math.min(100, 100 * left / g.powerMax[k]).toFixed(1) + '%';
+  if (g.flow > 0) setWidth($('flowFill'), 'w:flow', (100 * g.flowT / FLOW_TIME).toFixed(0) + '%');
+  setHidden($('lifeBadge'), 'h:life', !(g.lives > 0));
+  for (const k in powerRows) {
+    const left = g.powers[k], r = powerRows[k];
+    setHidden(r.row, 'h:' + k, !(left > 0));
+    if (left > 0) setWidth(r.fill, 'w:' + k, Math.min(100, 100 * left / g.powerMax[k]).toFixed(0) + '%');
   }
 }
 let toastTimer = 0;
@@ -697,6 +707,7 @@ $('backBtn').onclick = toMenu;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pause(true); audio.setPaused(true); }
   else if (g.state !== 'paused') audio.setPaused(false);
+  if (!document.hidden) warmAll();
 });
 
 // ---------- flow multiplier ----------
@@ -1255,7 +1266,7 @@ function update(rawDt) {
         audio.newBest();
       }
     }
-    hud();
+    if ((hudTick = (hudTick + 1) % 4) === 0) hud();      // 15 times a second is enough for numbers; DOM writes every frame cost frames
   } else if (g.state === 'dying') {
     g.dyingT += rawDt;
     g.speed = Math.max(0, g.speed - 40 * dt);
@@ -1279,7 +1290,7 @@ function update(rawDt) {
     if (g.tapTips.swing && g.hint && g.hint.type === 'gap') { g.tapTips.swing = false; toast(touch ? 'Or tap just before a hole to swing over it' : 'Or click just before a hole to swing over it', 3.2); }
   }
   boss.update({ dt, player, speed: g.speed, distance: g.distance, t: g.t, playing: g.state === 'playing' && g.mode !== 'tutorial' });
-  if (boss.active) $('bossFill').style.width = (100 * (1 - boss.progress)).toFixed(0) + '%';
+  if (boss.active) setWidth($('bossFill'), 'w:boss', (100 * (1 - boss.progress)).toFixed(0) + '%');
   sparks.update(dt);
   spray.update(dt);
   scenery.update({ dt, rawDt, playerZ: player.z, distance: g.distance, speed: g.state === 'playing' ? g.speed : 0, t: g.t, night: atmosphere.night, playing: g.state === 'playing' });
@@ -1350,7 +1361,7 @@ new GLTFLoader().load(
     const bot = gltf.scene.getObjectByName('BuoyBot') || gltf.scene;
     player = new Player(scene, bot, quality);
     bendObject(scene);   // world, bot, effects and particles all follow the track bend
-    spawner.warm(renderer, camera, Q().low ? null : post.sceneRT);
+    warmAll();
     selectSkin(g.skin);
     applyCosmetics();
     toMenu();

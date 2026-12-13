@@ -80,7 +80,7 @@ the checks keep scores humanly possible rather than cheat-proof.
 
 ### Look and feel
 
-- No work is left for the middle of a run: every obstacle is built and every shader is compiled before the menu shows, and scenery that is not near the bot is neither updated nor drawn. The "Show frame rate" setting also prints the worst frame of the last 3 seconds and the count of late frames (over 25 ms) in the run.
+- No work is left for the middle of a run: every obstacle is built, every shader is compiled and everything is drawn once off screen (at load, at every Play and when the app returns from the background), and scenery that is not near the bot is neither updated nor drawn. The "Show frame rate" setting also prints the worst frame of the last 3 seconds and the count of late frames (over 25 ms) in the run.
 - HDR rendering with bloom and tone mapping, an animated sea, a sky that follows the time of day, and real-time shadows (also on phones).
 - Glowing sparks, camera banking in the bends, a camera swoop at each 500 m milestone, and a slow-motion crash.
 - Taps you can feel on iPhone (the "Vibration and taps" setting) and vibration on Android.
