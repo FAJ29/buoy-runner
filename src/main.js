@@ -171,8 +171,8 @@ resize();
 const spawner = new Spawner(scene, quality, particles);
 const spray = new Particles(scene, 200);
 const scenery = new Scenery(scene, spray, water, (big) => {
-  audio.splash(big);
-  if (big) { g.shake = Math.max(g.shake, 0.3); buzz(30); g.lens = Math.max(g.lens || 0, 0.7); }
+  later(1, () => audio.splash(big));
+  if (big) { g.shake = Math.max(g.shake, 0.3); later(2, () => buzz(30)); g.lens = Math.max(g.lens || 0, 0.7); }
 });
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
 const taps = new Taps(scene, camera, sparks, {
@@ -253,6 +253,13 @@ const g = {
 };
 const diff = () => (g.runDiffKey === 'tutorial' ? TUTORIAL : DIFFICULTY[g.runDiffKey || g.diffKey]);
 const buzz = (ms) => { if (settings.vibrate) pwa.haptic(ms); };
+// Work that can wait a frame or two. A crash starts its particles at once; its sound and its haptic tap
+// follow on the next frames, so they do not all land in the same 16 ms.
+const laterQ = [];
+const later = (frames, fn) => laterQ.push({ frames, fn });
+function runLater() {
+  for (let i = laterQ.length - 1; i >= 0; i--) if (--laterQ[i].frames <= 0) { const f = laterQ[i].fn; laterQ.splice(i, 1); f(); }
+}
 pwa.setAudioMode(!!settings.loud);
 const bestKey = () => STORE.best + '.' + (g.runDiffKey || g.diffKey);
 const getBest = () => Number(store.get(bestKey(), 0)) || 0;
@@ -810,17 +817,17 @@ const events = {
   },
   tsunamiImpact(o) {
     edgeWarn(0);
-    audio.shipHit(); audio.splash(true);
+    later(1, () => { audio.shipHit(); audio.splash(true); });
+    later(2, () => buzz(30));
     g.shake = Math.max(g.shake, 0.65);
     g.lens = 1;                                            // water hits the camera
-    buzz([30, 40, 60]);
     particles.burst(o.cx, 0.5, o.z, 34, '#a8743f', { speed: 8, up: 9, size: 0.22, spread: 1.5 });
     spray.burst(o.cx, 0.4, o.z, 46, '#ffffff', { speed: 7, up: 12, size: 0.3, life: 1.2, spread: 3 });
     spray.burst(o.side * 3.8, -0.3, o.z, 30, '#bfe6f7', { speed: 5, up: 10, size: 0.24, life: 1.0, spread: 2.5 });
   },
   shipImpact(o) {
     edgeWarn(0);
-    audio.shipHit();
+    later(1, () => audio.shipHit());
     g.shake = Math.max(g.shake, 0.55);
     particles.burst(o.tip, 0.6, o.z, 30, '#a8743f', { speed: 7, up: 8, size: 0.22 });
     particles.burst(o.side * 3.8, -0.5, o.z, 24, '#e8f7ff', { speed: 4, up: 9, size: 0.2, spread: 2 });
@@ -1308,6 +1315,8 @@ function update(rawDt) {
   g.lens = Math.max(0, (g.lens || 0) - rawDt / 3.5);
   pu.uWet.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.rain, g.lens)) - pu.uWet.value) * Math.min(1, rawDt * 3);
   pu.uTime.value = g.real;
+  // Snow, and the ice field, freeze the edges of the lens instead.
+  pu.uFrost.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.snow, g.zone === 'ice' && g.state !== 'menu' ? 1 : 0)) - pu.uFrost.value) * Math.min(1, rawDt * 0.45);
   pu.uRadial.value += ((g.powers.speed > 0 && g.state === 'playing' && !settings.reduceMotion ? 1 : 0) - pu.uRadial.value) * Math.min(1, rawDt * 6);
   pu.uFlash.value = weather.flash * 0.25;
   const sat = g.state === 'dying' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;
@@ -1320,27 +1329,33 @@ function update(rawDt) {
 let last = performance.now(), frames = 0, fpsT = 0;
 const showFps = () => DEBUG || !!settings.showFps;
 $('fps').classList.toggle('hidden', !showFps());
-let fpsLast = performance.now(), worstMs = 0, worstShown = 0, worstAt = 0, lateFrames = 0;
+let fpsLast = performance.now(), worstMs = 0, worstShown = 0, worstAt = 0, lateFrames = 0, worstRun = 0, worstDraw = 0, shownRun = 0, shownDraw = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   watchFps(now - last);
   pwa.pollGamepads(onInput);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  const t0 = performance.now();
+  runLater();
   if (player && g.state !== 'paused' && !(DEBUG && window.__buoy.freeze)) update(dt);
   audio.tick();
+  const t1 = performance.now();
   drawFrame();
+  const t2 = performance.now();
   if (showFps()) {
     // worst: the longest frame of the last 3 seconds. late: frames over 25 ms since the run began (a hitch you can feel).
     const ms = now - fpsLast;
-    if (ms > worstMs) worstMs = ms;
+    // Of the worst frame: the game's own work (run) and handing the picture to the graphics chip (draw).
+    // What is left of the frame went to the graphics chip and the browser.
+    if (ms > worstMs) { worstMs = ms; worstRun = t1 - t0; worstDraw = t2 - t1; }
     if (ms > 25 && g.state === 'playing') lateFrames++;
     if (g.state !== 'playing' && g.state !== 'dying' && g.state !== 'paused') lateFrames = 0;
-    if (now - worstAt > 3000) { worstShown = worstMs; worstMs = 0; worstAt = now; }
+    if (now - worstAt > 3000) { worstShown = worstMs; shownRun = worstRun; shownDraw = worstDraw; worstMs = 0; worstAt = now; }
     frames++; fpsT += ms / 1000;
     if (fpsT >= 0.5) {
       const r = renderer.getPixelRatio(), q = Q();
-      $('fps').textContent = `${Math.round(frames / fpsT)} fps · ${r}x${q.low ? ' lite' : ''}${settings.graphics === 'auto' ? ' · step ' + autoLevel : ''} · worst ${Math.round(Math.max(worstShown, worstMs))} ms · late ${lateFrames}`;
+      $('fps').textContent = `${Math.round(frames / fpsT)} fps · ${r}x${q.low ? ' lite' : ''}${settings.graphics === 'auto' ? ' · step ' + autoLevel : ''} · worst ${Math.round(Math.max(worstShown, worstMs))} ms (run ${Math.round(worstMs > worstShown ? worstRun : shownRun)}, draw ${Math.round(worstMs > worstShown ? worstDraw : shownDraw)}) · late ${lateFrames}`;
       frames = 0; fpsT = 0;
     }
   }

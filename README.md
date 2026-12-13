@@ -69,6 +69,7 @@ the checks keep scores humanly possible rather than cheat-proof.
 - **Seagulls.** Low flocks appear after 600 m: slide under them.
 - **Taps.** A tap is a short press that does not move, so it never clashes with a swipe. No tap is needed to survive. Tap a glowing orb for coins (a blue orb also knocks the next obstacle out of your lane). Tap a crate the rogue drone dropped to send it back. Tap just before a hole and the bot swings over it on a rope: the later the tap, the bigger the bonus. On a computer, click or press E.
 - **Tsunami.** After 600 m a big wave can roll in from one side. Red markers show the one or two lanes it will smash out of the jetty: change lane or jump the hole.
+- **Frost on the lens.** In snow and over the ice field, ice crystals creep in from the edges of the screen.
 - **Water on the lens.** Rain puts running drops on the screen, and so does the splash of a tsunami or the whale.
 - **Rogue drone.** From 1500 m, and every 1700 m after that, a cargo drone flies ahead for 620 m and drops crates, bars and gates onto lanes marked in red. Outlast it for 100 coins.
 - **The farther from shore, the stranger the sea.** The coast (0 to 200 m) has islands, surfers, sailing boats and a lighthouse. Then come the floating solar farm (200 m), the offshore wind park (800 m), a shipping lane with barges and cranes (1450 m) and the oil field (1800 m, steel deck, rigs with burning flares). Past 2550 m an ice field (icebergs, penguins on floes) and the deep take turns: a kraken, a sea serpent, a ghost ship and glowing jellyfish.

@@ -396,7 +396,8 @@ export class Player {
       this.streaks.forEach((st, i) => {
         st.z += dt * speed * 1.4;
         if (st.z > 4) st.z -= 18;
-        pos.set([st.x, st.y, st.z, st.x, st.y, st.z + st.len], i * 6);
+        const k = i * 6;
+        pos[k] = st.x; pos[k + 1] = st.y; pos[k + 2] = st.z; pos[k + 3] = st.x; pos[k + 4] = st.y; pos[k + 5] = st.z + st.len;
       });
       fx.speed.geometry.attributes.position.needsUpdate = true;
     }

@@ -44,7 +44,7 @@ void main() {
 // about 30 times less work at phone resolution. xy: how far the picture is pushed, z: how much drop.
 const DROP_W = 256, DROP_H = 512;
 const DROPS = /* glsl */`
-uniform float uWet, uTime, uAspect;
+uniform float uWet, uTime, uAspect, uFrost;
 varying vec2 vUv;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 // Water on the lens. Each cell of a grid may hold one drop that runs down its column. Returns how far
@@ -64,16 +64,38 @@ vec3 drops(vec2 uv, vec2 grid, float t, float amount) {
   float m = smoothstep(1.0, 0.75, d);
   return vec3(-p / size * m * (0.35 + 0.65 * d), m);
 }
+// Frost that creeps in from the edges of the screen: ice crystals as the cells of a point pattern,
+// bright along the cell edges, with a ragged front that moves toward the middle as uFrost grows.
+float frost(vec2 a) {
+  if (uFrost < 0.01) return 0.0;
+  float edge = min(min(vUv.x, 1.0 - vUv.x) * uAspect, min(vUv.y, 1.0 - vUv.y));
+  // The front is ragged along the edge and reaches farther into the corners.
+  float corner = min(vUv.x, 1.0 - vUv.x) * uAspect + min(vUv.y, 1.0 - vUv.y);
+  float ragged = 0.5 * sin(a.x * 23.0 + sin(a.y * 17.0) * 1.7) + 0.35 * sin(a.y * 31.0 + a.x * 11.0) + 0.15 * sin(uTime * 0.5 + a.y * 47.0);
+  float reach = uFrost * (0.055 + 0.02 * ragged);
+  float body = smoothstep(reach, reach * 0.25, edge) + 0.6 * smoothstep(reach * 4.2, reach * 2.0, corner);
+  if (body < 0.004) return 0.0;                            // the middle of the screen: no crystal work at all
+  vec2 p = a * 30.0, id = floor(p), f = fract(p);
+  float d1 = 9.0, d2 = 9.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 o = vec2(float(i), float(j));
+    vec2 c = o + vec2(hash(id + o), hash(id + o + 31.7)) - f;
+    float d = dot(c, c);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  float facet = sqrt(d2) - sqrt(d1);                       // 0 on a crystal's edge
+  return min(1.0, body) * (0.3 + 0.7 * smoothstep(0.16, 0.0, facet));
+}
 void main() {
   vec2 a = vec2(vUv.x * uAspect, vUv.y);
   vec3 d1 = drops(a, vec2(7.0, 3.5), uTime, uWet * 0.55);
   vec3 d2 = drops(a + 0.37, vec2(15.0, 9.0), uTime * 0.6, uWet * 0.45);
-  gl_FragColor = vec4((d1.xy * 0.035 + d2.xy * 0.016) / 0.1 + 0.5, max(d1.z, d2.z), 1.0);
+  gl_FragColor = vec4((d1.xy * 0.035 + d2.xy * 0.016) / 0.1 + 0.5, max(d1.z, d2.z), frost(a));
 }`;
 
 const FINAL = /* glsl */`
 uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tDrops;
-uniform float uBloom, uExposure, uVignette, uRadial, uSaturation, uFlash, uWet;
+uniform float uBloom, uExposure, uVignette, uRadial, uSaturation, uFlash, uWet, uFrost;
 varying vec2 vUv;
 // Khronos PBR Neutral: leaves mid-tones and hues alone, rolls bright values off instead of clipping.
 vec3 neutral(vec3 c) {
@@ -97,17 +119,19 @@ void main() {
   vec2 off = vUv - 0.5;
   vec2 uv = vUv;
   float wet = 0.0;
-  if (uWet > 0.01) {                              // the drops come ready-made from a small texture: one read per pixel
-    vec3 d = texture2D(tDrops, vUv).rgb;
+  float ice = 0.0;
+  if (uWet > 0.01 || uFrost > 0.01) {             // drops and frost come ready-made from a small texture: one read per pixel
+    vec4 d = texture2D(tDrops, vUv);
     uv += (d.xy - 0.5) * 0.1;                     // each drop is a small lens
     wet = d.z;
+    ice = d.a;
   }
   vec3 c = texture2D(tScene, uv).rgb;
   c *= 1.0 + wet * 0.12;
   if (uRadial > 0.001) {                       // speed boost: streak the picture out from the centre
     float amt = uRadial * 0.07 * dot(off, off) * 4.0;
-    for (int i = 1; i < 6; i++) c += texture2D(tScene, vUv - off * amt * float(i)).rgb;
-    c /= 6.0;
+    for (int i = 1; i < 4; i++) c += texture2D(tScene, uv - off * amt * 1.7 * float(i)).rgb;      // 3 extra reads, spaced wider
+    c /= 4.0;
   }
   c += texture2D(tBloom, uv).rgb * uBloom;
   c *= uExposure;
@@ -115,6 +139,7 @@ void main() {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(l), c, uSaturation);
   c *= 1.0 - uVignette * dot(off, off) * 1.6;
+  c = mix(c, vec3(0.82, 0.91, 1.0) * (0.75 + 0.25 * l), ice * 0.9);      // frost on the lens
   c = mix(c, vec3(1.0), uFlash);
   c = toSRGB(c) + (hash(gl_FragCoord.xy) - 0.5) / 255.0;
   gl_FragColor = vec4(c, 1.0);
@@ -144,13 +169,14 @@ export class Post {
       { blending: THREE.AdditiveBlending, transparent: true });
     this.mFinal = mat(FINAL, {
       tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0.55 }, uExposure: { value: 1 },
-      uVignette: { value: 0.28 }, uRadial: { value: 0 }, uSaturation: { value: 1.08 }, uFlash: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, tDrops: { value: null },
+      uVignette: { value: 0.28 }, uRadial: { value: 0 }, uSaturation: { value: 1.08 }, uFlash: { value: 0 }, uWet: { value: 0 }, uFrost: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, tDrops: { value: null },
     });
     // Made once and kept: nothing is allocated when the rain starts.
     this.dropRT = new THREE.WebGLRenderTarget(DROP_W, DROP_H, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
-    this.mDrops = mat(DROPS, { uWet: this.mFinal.uniforms.uWet, uTime: this.mFinal.uniforms.uTime, uAspect: this.mFinal.uniforms.uAspect });
+    this.mDrops = mat(DROPS, { uWet: this.mFinal.uniforms.uWet, uFrost: this.mFinal.uniforms.uFrost, uTime: this.mFinal.uniforms.uTime, uAspect: this.mFinal.uniforms.uAspect });
     this.mFinal.uniforms.tDrops.value = this.dropRT.texture;
     this.dropsReady = false;
+    this.dropTick = 0;
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.black.needsUpdate = true;
     this.quad = new THREE.Mesh(tri, this.mPre);
@@ -203,7 +229,9 @@ export class Post {
       for (let i = 1; i < m.length; i++) this._pass(this.mDown, m[i - 1], m[i]);
       for (let i = m.length - 1; i > 1; i--) this._pass(this.mUp, m[i], m[i - 1]);   // stop at quarter size: the glow is soft anyway
     }
-    if (this.u.uWet.value > 0.01 || !this.dropsReady) {      // the first frame draws it once, so its shader is ready before any rain
+    // Drops move, so they are redrawn every frame. Frost hardly moves: every sixth frame is enough.
+    this.dropTick = (this.dropTick + 1) % 6;
+    if (this.u.uWet.value > 0.01 || (this.u.uFrost.value > 0.01 && this.dropTick === 0) || !this.dropsReady) {      // the first frame draws it once, so its shader is ready before any rain
       this.dropsReady = true;
       this.quad.material = this.mDrops;
       r.setRenderTarget(this.dropRT);

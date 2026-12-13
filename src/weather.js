@@ -53,7 +53,8 @@ export class Weather {
       this.drops.forEach((p, i) => {
         p.y -= fall; p.z += rush;
         if (p.y < -BOX.y || p.z > BOX.z0) { p.y = rnd(0, BOX.y); p.z = rnd(BOX.z1, BOX.z0 - 4); p.x = rnd(-BOX.x, BOX.x); }
-        pos.set([p.x, p.y, p.z, p.x - 0.05, p.y + 0.75, p.z - 0.3], i * 6);
+        const k = i * 6;             // written one by one: an array per drop per frame is waste to collect
+        pos[k] = p.x; pos[k + 1] = p.y; pos[k + 2] = p.z; pos[k + 3] = p.x - 0.05; pos[k + 4] = p.y + 0.75; pos[k + 5] = p.z - 0.3;
       });
       this.rain.geometry.attributes.position.needsUpdate = true;
     }
@@ -65,7 +66,8 @@ export class Weather {
       this.flakes.forEach((p, i) => {
         p.y -= fall; p.z += rush; p.x += Math.sin(t * 1.3 + p.ph) * 0.6 * dt;
         if (p.y < -BOX.y || p.z > BOX.z0) { p.y = rnd(0, BOX.y); p.z = rnd(BOX.z1, BOX.z0 - 4); p.x = rnd(-BOX.x, BOX.x); }
-        pos.set([p.x, p.y, p.z], i * 3);
+        const k = i * 3;
+        pos[k] = p.x; pos[k + 1] = p.y; pos[k + 2] = p.z;
       });
       this.snow.geometry.attributes.position.needsUpdate = true;
     }
