@@ -129,6 +129,7 @@ export class Player {
   reset() {
     this.lane = 1;
     this.x = 0; this.y = 0; this.z = 0; this.vy = 0;
+    this.ground = 0;           // height of the surface under the bot (a wave ride lifts it)
     this.grounded = true;
     this.sliding = 0;
     this.jumpBuffer = 0;
@@ -209,18 +210,18 @@ export class Player {
       if (!this.grounded) {
         this.vy -= PHYS.gravity * dt;
         this.y += this.vy * dt;
-        if (this.y <= 0) {
-          this.y = 0; this.vy = 0; this.grounded = true; this.land = 0.12; landed = true;
+        if (this.y <= this.ground) {
+          this.y = this.ground; this.vy = 0; this.grounded = true; this.land = 0.12; landed = true;
           if (this.jumpBuffer > 0) { this.jumpBuffer = 0; this.jump(); }
         }
       }
       this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
-      if (this.grounded) this.sliding = Math.max(0, this.sliding - dt);
+      if (this.grounded) { this.y = this.ground; this.sliding = Math.max(0, this.sliding - dt); }
       this.phase += dt * (6 + speed * 0.32);
-    } else if (this.y > 0) {
+    } else if (this.y > this.ground) {
       this.vy -= PHYS.gravity * dt;
-      this.y = Math.max(0, this.y + this.vy * dt);
-      if (this.y === 0) this.vy = 0;
+      this.y = Math.max(this.ground, this.y + this.vy * dt);
+      if (this.y === this.ground) this.vy = 0;
     }
     this.land = Math.max(0, this.land - dt);
     this.stretch = Math.max(0, this.stretch - dt);

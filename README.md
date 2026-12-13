@@ -50,7 +50,7 @@ power-up upgrades (five levels for each power-up: each level makes it last 15% l
 The **flow multiplier** goes up one step for each close call, smashed obstacle, power-up and every 10th coin of a streak, up to ×5. It drops back to ×1 after 7 seconds with none of these.
 
 Very rarely a life ring floats by: it forgives one crash in that run.
-Three missions on the start screen pay extra coins. After a crash you can pay coins from the bank to get up and keep going: 250 the first time and 600 the second time in a run.
+Three missions on the start screen pay extra coins. At 700 m, and every 1700 m after that, a wave lifts the bot for a ten second ride on a board: no obstacles, coins that weave across the lanes, and 40 coins at the end. After a crash you can pay coins from the bank to get up and keep going: 250 the first time and 600 the second time in a run.
 After a run, **Challenge a friend** shares a link that gives them your exact course and your score to beat.
 
 **Trophies:** 21 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.

@@ -17,6 +17,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
+import { WaveRide, RIDE, rideAt, rideLift } from './ride.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -189,6 +190,9 @@ const scenery = new Scenery(scene, spray, water, (big) => {
   later(1, () => audio.splash(big));
   if (big) { g.shake = Math.max(g.shake, 0.3); later(2, () => buzz(30)); g.lens = Math.max(g.lens || 0, 0.7); g.heavyT = Math.max(g.heavyT || 0, 1.2); }
 });
+const ride = new WaveRide(scene, scenery.waveGeo, scenery.waveMat);
+const rideNow = () => (g.mode === 'tutorial' ? 0 : rideLift(g.distance));
+spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
 const taps = new Taps(scene, camera, sparks, {
   zap(orb, kind) {
@@ -282,7 +286,8 @@ const getBest = () => Math.max(Number(store.get(bestKey(), 0)) || 0, g.runDiffKe
 
 // Milestone camera swoops need an empty stretch of track, so no obstacles spawn there.
 function quietZone(d) {
-  if (g.mode !== 'tutorial' && bossAt(d, 45) >= 0) return true;     // the drone's stretch has its own obstacles
+  if (g.mode !== 'tutorial' && bossAt(d, 45) >= 0) return true;
+  if (g.mode !== 'tutorial' && rideAt(d, 30) >= 0) return true;      // a wave ride has only coins     // the drone's stretch has its own obstacles
   const k = Math.round(d / MILESTONE_EVERY);
   if (k < 1) return false;
   const m = k * MILESTONE_EVERY;
@@ -306,7 +311,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0 });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1 });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -428,6 +433,23 @@ function endRevive(yes) {
 }
 $('reviveYes').onclick = () => endRevive(true);
 $('reviveNo').onclick = () => { audio.click(); endRevive(false); };
+
+// Wave ride: a word when it starts, coins when it has carried the bot to the end.
+function rideEvents() {
+  const k = g.rideA > 0 ? rideAt(g.distance) : -1;
+  if (k >= 0 && g.rideK !== k) {
+    g.rideK = k;
+    toast('🌊 Wave ride! Weave for the coins', 2.4);
+    audio.milestone();
+    g.lens = Math.max(g.lens || 0, 0.6);
+  } else if (k < 0 && g.rideK >= 0 && g.rideA === 0) {
+    g.rideK = -1;
+    g.coins += RIDE.reward;
+    g.score += 300 * mult();
+    toast(`Wave ridden! +${RIDE.reward} coins`, 2.2);
+    audio.newBest();
+  }
+}
 
 function gameOver() {
   checkMissions(true);
@@ -1179,14 +1201,14 @@ function updateCamera(dt) {
   for (const key of RIG_KEYS) rig[key] += (target[key] - rig[key]) * a;
 
   const p = player.root.position;
-  camera.position.set(p.x * rig.follow + rig.r * Math.sin(rig.theta), rig.h + p.y * 0.35, p.z - rig.r * Math.cos(rig.theta));
+  camera.position.set(p.x * rig.follow + rig.r * Math.sin(rig.theta), rig.h + (p.y - player.ground) * 0.35 + player.ground * 0.9, p.z - rig.r * Math.cos(rig.theta));
   if (g.shake > 0 && !settings.reduceMotion) {
     camera.position.x += (Math.random() - 0.5) * g.shake * 0.6;
     camera.position.y += (Math.random() - 0.5) * g.shake * 0.6;
   }
   g.camDip = Math.max(0, g.camDip - dt * 0.9);
   camera.position.y -= Math.sin(Math.min(1, g.camDip / 0.14) * Math.PI) * 0.09;
-  camera.lookAt(p.x * rig.lookFollow + rig.lookX, rig.lookY + p.y * 0.3, p.z + rig.lookZ);
+  camera.lookAt(p.x * rig.lookFollow + rig.lookX, rig.lookY + (p.y - player.ground) * 0.3 + player.ground * 0.8, p.z + rig.lookZ);
   // Bank into lane changes, and widen the view as the run gets faster.
   const vx = dt > 0 ? (p.x - g.lastX) / dt : 0;
   g.lastX = p.x;
@@ -1230,7 +1252,8 @@ function update(rawDt) {
     if (g.introT >= 1.5) endIntro();
   } else if (g.state === 'playing') {
     const base = speedAt(diff(), g.distance);
-    g.speed = base * (g.powers.speed > 0 ? POWERS.speed.mult : 1);
+    g.rideA = rideNow();
+    g.speed = base * (g.powers.speed > 0 ? POWERS.speed.mult : 1) * (1 + (RIDE.speed - 1) * g.rideA);
     audio.energy = clamp((base - diff().start) / 18, 0, 1);
     const step = g.speed * dt;
     g.distance += step;
@@ -1239,6 +1262,8 @@ function update(rawDt) {
     g.runSecs += rawDt;
     if (atmosphere.night > 0.85) g.nightDist += step;
     player.z = -g.distance;
+    player.ground = RIDE.height * g.rideA;
+    rideEvents();
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
       audio.land();
@@ -1280,7 +1305,7 @@ function update(rawDt) {
       if (g.distance >= g.nextMilestone) {
         toast(`${g.nextMilestone} m!`, 1.4);
         audio.milestone();
-        if (!settings.reduceMotion && !boss.active) g.swoopPending = g.real + 2.5;
+        if (!settings.reduceMotion && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
         else { scenery.breach('side', player.z, g.speed); audio.whale(); }
         g.nextMilestone += MILESTONE_EVERY;
       }
@@ -1322,7 +1347,7 @@ function update(rawDt) {
   particles.update(dt);
   trail.update(dt);
   const tc = CTX.taps;
-  tc.dt = dt; tc.t = g.real; tc.player = player; tc.speed = g.speed; tc.playing = g.state === 'playing'; tc.auto = g.mode !== 'tutorial' && g.distance > 120;
+  tc.dt = dt; tc.t = g.real; tc.player = player; tc.speed = g.speed; tc.playing = g.state === 'playing'; tc.auto = g.mode !== 'tutorial' && g.distance > 120 && !(g.rideA > 0);
   taps.update(tc);
   // Tutorial: one orb with its instruction, and the rope swing named at the first hole.
   if (g.tapTips && g.state === 'playing') {
@@ -1332,6 +1357,7 @@ function update(rawDt) {
   const bc = CTX.boss;
   bc.dt = dt; bc.player = player; bc.speed = g.speed; bc.distance = g.distance; bc.t = g.t; bc.playing = g.state === 'playing' && g.mode !== 'tutorial';
   boss.update(bc);
+  ride.update(player.ground / RIDE.height, player, rawDt);
   if (boss.active) setWidth($('bossFill'), 'w:boss', (100 * (1 - boss.progress)).toFixed(0) + '%');
   sparks.update(dt);
   spray.update(dt);

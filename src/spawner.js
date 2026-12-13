@@ -248,6 +248,7 @@ export function stageAt(d, diff) {
 
 export class Spawner {
   constructor(scene, quality, particles) {
+    this.lift = () => 0;      // lift(d): height of a wave ride at distance d, set by main.js
     this.scene = scene;
     this.quality = quality;
     this.particles = particles;
@@ -292,6 +293,7 @@ export class Spawner {
   reset(diff, quiet, seed) {
     R = rng(seed || randomSeed());
     this.diff = diff;
+    this.carve = 0;
     this.quiet = quiet;   // quiet(d) -> true where no obstacles may spawn (milestone swoops)
     for (const o of this.obstacles) this._release(o);
     for (const p of this.pickups) { p.on = false; p.mesh.visible = false; }
@@ -398,7 +400,7 @@ export class Spawner {
   }
 
   _place(p, lane, z) {
-    Object.assign(p, { on: true, x: LANES[lane], y: 1.0, z });
+    Object.assign(p, { on: true, x: LANES[lane], y: 1.0 + this.lift(-z), z });
     p.mesh.visible = true;
   }
 
@@ -406,7 +408,11 @@ export class Spawner {
   // Returns extra spacing to add after this row.
   _row(z, d) {
     if (this.quiet(d)) {
-      this._coinLine(1, z, 8);
+      if (this.lift(d) > 0) {
+        // On a wave ride the coins weave across the lanes and sit on the wave.
+        const lane = [1, 0, 1, 2][this.carve++ % 4];
+        for (let k = 0; k < 7; k++) { const cz = z + 3 + k * 2.1; this._coin(LANES[lane], 0.9 + this.lift(-cz), cz); }
+      } else this._coinLine(1, z, 8);
       return 0;
     }
     const st = stageAt(d, this.diff);
