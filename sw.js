@@ -1,6 +1,6 @@
 // Buoy Runner service worker: precaches the game so it runs offline.
 // Bump VERSION whenever any precached file changes, or players keep the old copy.
-const VERSION = 'buoy-runner-v36';
+const VERSION = 'buoy-runner-v37';
 
 const PRECACHE = [
   './',
@@ -36,6 +36,7 @@ const PRECACHE = [
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-512.png',
   './assets/icons/apple-touch-icon.png',
+  './assets/icons/apple-touch-icon-180.png',
   './assets/thumbs/skin_engineer.png',
   './assets/thumbs/skin_racer.png',
   './assets/thumbs/skin_astronaut.png',

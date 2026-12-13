@@ -1121,6 +1121,16 @@ async function loadBoard() {
       list.appendChild(li);
     }
     if (r.me && r.me.rank > r.rows.length) $('boardMe').textContent = `You: #${r.me.rank} with ${r.me.score}`;
+    // Each difficulty has its own board. Show how many scores each one holds, so nobody looks for a
+    // friend on the wrong one.
+    if (boardView.kind !== 'daily') {
+      const kind = boardView.kind;
+      for (const b of $('boardDiffs').children) {
+        board.top(kind, b.dataset.diff).then((x) => {
+          if (req === boardReq) b.textContent = `${DIFFICULTY[b.dataset.diff].label} (${x.rows.length >= 50 ? '50+' : x.rows.length})`;
+        }).catch(() => {});
+      }
+    }
   } catch {
     if (req === boardReq) $('boardMsg').textContent = 'Leaderboard not reachable. Check your connection.';
   }
