@@ -2,7 +2,7 @@
 // The player runs toward -Z; lane 0 is on the left of the screen.
 
 // Shown in Settings. Keep in step with VERSION in sw.js.
-export const APP_VERSION = 'v37';
+export const APP_VERSION = 'v38';
 
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
@@ -16,10 +16,11 @@ export const SKINS = ['Engineer', 'Racer', 'Astronaut', 'Explorer'];
 // linear term on top.  speed(d) = start + rise * (1 - e^(-d / ease)) + linear * d
 // unlock: multiplies every STAGES distance.  startStage: stages open from the start.
 // gap: multiplies row spacing (bigger = more room).
+// One run for everyone: it starts gentle and never stops getting faster, as in other endless runners.
+// About 11 m/s at the start, 20 at 1000 m, 26 at 2000 m, 34 at 4000 m and 42 at 8000 m.
+// The key stays 'medium' because the leaderboard, the Daily Run and saved best scores are filed under it.
 export const DIFFICULTY = {
-  easy: { label: 'Easy', start: 10, rise: 12, ease: 2400, linear: 0.0007, unlock: 1.4, startStage: 0, gap: 1.2 },
-  medium: { label: 'Medium', start: 13, rise: 17, ease: 1900, linear: 0.0011, unlock: 1, startStage: 0, gap: 1 },
-  hard: { label: 'Hard', start: 17, rise: 17, ease: 1700, linear: 0.0008, unlock: 0.55, startStage: 3, gap: 0.88 },
+  medium: { label: 'Endless', start: 11, rise: 20, ease: 2000, linear: 0.0014, unlock: 1, startStage: 0, gap: 1 },
 };
 
 // Tutorial: slow, roomy, and every obstacle type arrives early so each hint shows once.

@@ -82,8 +82,7 @@
       <h2>Choose a skin</h2>
       <div id="skins" class="skins"></div>
       <p id="menuMsg" class="menumsg"></p>
-      <h2>Difficulty</h2>
-      <div id="diffs" class="diffs" role="group" aria-label="Difficulty"></div>
+      <div id="diffs" hidden></div>
       <div class="buttons">
         <button id="playBtn" class="primary">Play</button>
         <button id="dailyBtn" class="daily">Daily Run<small id="dailyInfo"></small></button>
@@ -97,7 +96,7 @@
       </div>
       <h2>Missions</h2>
       <ul id="menuMissions" class="missions"></ul>
-      <p class="best">Best score (<span id="menuDiff">Medium</span>): <span id="menuBest">0</span></p>
+      <p class="best">Best score<span id="menuDiff" hidden></span>: <span id="menuBest">0</span></p>
       <p class="help desktop-only">← → or A D: change lane · ↑ W Space: jump · ↓ S: slide · P or Esc: pause</p>
       <p class="help touch-only">Swipe left or right to change lane, up to jump, down to slide.</p>
     </div>
@@ -125,7 +124,7 @@
         <dt>Coins</dt><dd id="finalCoins">0</dd>
         <dt>Coin bank</dt><dd id="finalBank">0</dd>
         <dt>Best</dt><dd id="finalBest">0</dd>
-        <dt>Difficulty</dt><dd id="finalDiff">Medium</dd>
+        <dt>Mode</dt><dd id="finalDiff">Endless</dd>
       </dl>
       <div id="overNotes" class="notes"></div>
       <div id="worldBox" class="world hidden">
@@ -194,7 +193,7 @@
         <button class="diff" data-kind="week">This week</button>
         <button class="diff" data-kind="daily">Daily Run</button>
       </div>
-      <div id="boardDiffs" class="diffs" role="group" aria-label="Difficulty"></div>
+      <div id="boardDiffs" hidden></div>
       <p id="boardMsg" class="help"></p>
       <ol id="boardList" class="board"></ol>
       <p id="boardMe" class="help"></p>

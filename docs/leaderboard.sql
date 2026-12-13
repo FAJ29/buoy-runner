@@ -30,13 +30,13 @@ alter table public.br_tickets enable row level security;
 alter table public.br_scores enable row level security;
 revoke all on public.br_tickets, public.br_scores from anon, authenticated;
 
--- A run starts: hand out a ticket. p_board is 'easy', 'medium', 'hard' or 'daily:YYYY-MM-DD'.
+-- A run starts: hand out a ticket. p_board is 'endless' (since v38; 'easy', 'medium', 'hard' are the archived boards) or 'daily:YYYY-MM-DD'.
 create or replace function public.br_start(p_device text, p_board text)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare t uuid;
 begin
   if p_device is null or p_device !~ '^[A-Za-z0-9-]{16,40}$' then raise exception 'bad device'; end if;
-  if p_board is null or p_board !~ '^(easy|medium|hard|daily:\d{4}-\d{2}-\d{2})$' then raise exception 'bad board'; end if;
+  if p_board is null or p_board !~ '^(easy|medium|hard|endless|daily:\d{4}-\d{2}-\d{2})$' then raise exception 'bad board'; end if;
   if p_board like 'daily:%' and abs(substr(p_board, 7)::date - current_date) > 1 then raise exception 'bad day'; end if;
   delete from br_tickets where issued < now() - interval '6 hours';
   if (select count(*) from br_tickets where device = p_device and issued > now() - interval '1 hour') >= 120 then raise exception 'slow down'; end if;
@@ -105,8 +105,8 @@ declare
   rows json;
   me json;
 begin
-  if p_kind = 'all' and p_key ~ '^(easy|medium|hard)$' then b := p_key;
-  elsif p_kind = 'week' and p_key ~ '^(easy|medium|hard)$' then b := 'w:' || to_char(now(), 'IYYY-IW') || ':' || p_key;
+  if p_kind = 'all' and p_key ~ '^(easy|medium|hard|endless)$' then b := p_key;
+  elsif p_kind = 'week' and p_key ~ '^(easy|medium|hard|endless)$' then b := 'w:' || to_char(now(), 'IYYY-IW') || ':' || p_key;
   elsif p_kind = 'daily' and p_key ~ '^\d{4}-\d{2}-\d{2}$' then b := 'd:' || p_key;
   else raise exception 'bad board';
   end if;
