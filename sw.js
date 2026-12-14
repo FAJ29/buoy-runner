@@ -32,6 +32,7 @@ const PRECACHE = [
   './vendor/addons/utils/BufferGeometryUtils.js',
   './vendor/addons/utils/SkeletonUtils.js',
   './assets/models/buoy_bot.glb',
+  './assets/fonts/bricolage-grotesque.woff2',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-512.png',
