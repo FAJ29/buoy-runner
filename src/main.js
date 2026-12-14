@@ -18,7 +18,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
-import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow, GUT, gutAt, gutIn, gutUnder, gutStart, Gut } from './ride.js';
+import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow, GUT, gutAt, gutIn, gutUnder, gutStart, Gut, chargeAt } from './ride.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -338,7 +338,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, chargeK: -1, chargeT: 0, crunchT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -600,8 +600,29 @@ function krakenHit() {
   buzz([40, 40, 80]);
 }
 
-// Inside the kraken: acid, snapping valves and swallowed wrecks on a bone bridge, then it spits you out.
+// Inside the kraken: acid and the wrecks of what it swallowed on a bone bridge, then it spits you out.
 function gutEvents() {
+  // The head comes down the jetty: planks fly, the deck crunches, the shake grows as it closes in.
+  const ch = g.mode === 'tutorial' ? null : chargeAt(g.distance);
+  if (ch) {
+    if (g.chargeK !== ch.k) {
+      g.chargeK = ch.k;
+      spawner.calm = true;                                // no more arms: it comes for you itself
+      toast('🐙 It is eating the jetty! Keep running…', 2.8);
+      audio.horn(0);
+      watchObj(kraken.root, 2.5);
+    }
+    if ((g.chargeT = (g.chargeT || 0) - 1 / 60) <= 0) {
+      g.chargeT = 0.1;
+      const mz = -ch.mouth;
+      particles.burst((Math.random() - 0.5) * 5, 0.4, mz + 1, 9, '#a8743f', { speed: 7, up: 9, size: 0.3, spread: 2 });
+      spray.burst((Math.random() - 0.5) * 6, 0.2, mz + 2, 4, '#d8f6ff', { speed: 3, up: 4, size: 0.18, life: 0.8, spread: 1 });
+    }
+    if (g.real > (g.crunchT || 0)) { g.crunchT = g.real + 0.38; audio.smash(); }
+    const close = 1 - ch.x / GUT.charge;
+    g.shake = Math.max(g.shake, 0.1 + 0.35 * close * close);
+    if (ch.x < 30) g.heavyT = Math.max(g.heavyT || 0, 0.5);
+  }
   const k = g.mode === 'tutorial' ? -1 : gutAt(g.distance);
   if (k >= 0 && g.gutK !== k) {
     g.gutK = k;
@@ -1628,12 +1649,13 @@ function update(rawDt) {
   atmosphere.gut = g.gutA;
   water.mesh.position.y = WATER_Y + 9 * Math.max(g.diveA, gutU);     // the surface closes over the walkway
   water.mesh.visible = g.gutA < 0.97;                                 // inside the kraken there is no sea above
-  kraken.update(g.diveA, spawner.calm, player, g.real, rawDt);
+  const ch = routed ? chargeAt(g.distance) : null;
+  kraken.update(g.diveA, spawner.calm, player, g.real, rawDt, ch ? -ch.mouth : null);
+  atmosphere.farBoost = ch ? 90 * Math.min(1, (GUT.charge - ch.x) / 25) : 0;     // clearer water so you see it coming
   audio.ambience(g.zone, Math.max(g.diveA, gutU * (1 - g.gutA)), g.gutA, g.state === 'playing' || g.state === 'intro', g.real);
   // The mouth stands across the route at the end of every swallowing dive.
-  const dk = routed ? diveAt(g.distance) : -1, gk = routed ? gutAt(g.distance) : -1;
-  const mk = gk >= 0 ? gk : dk >= GUT.from ? dk : -1;
-  gut.update(g.gutA, player.z, mk >= 0 ? -gutStart(mk) : null, g.real);
+  const gk = routed ? gutAt(g.distance) : -1;
+  gut.update(g.gutA, player.z, ch ? -ch.mouth : gk >= 0 ? -gutStart(gk) : null, g.real);
   // Wind or current you can see: it builds while the side warning shows and dies away after the shove.
   const flowOn = g.state === 'playing' || g.state === 'dying' ? (g.curK >= 1000 || g.diveA > 0.5 ? 2 : g.curK >= 0 ? 1 : 0) : 0;
   if (g.curWarn > 0) { g.flowDir = g.curDir || g.flowDir; g.gust = Math.min(1, (g.gust || 0) + rawDt * 2.5); } else g.gust = Math.max(0, (g.gust || 0) - rawDt * 1.1);

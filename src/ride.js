@@ -95,7 +95,15 @@ export function diveUnder(d) {
 // Inside the kraken. From the second dive (4350 m) on, the dive ends in its mouth: a flesh tunnel with
 // a bone bridge for GUT.length metres, then it spits you out to the surface. It takes the slots of the
 // jet ski and the wave ride of that lap (those are not on the route there).
-export const GUT = { from: 1, length: 560, ramp: 24, reward: 120, mouth: 70 };
+export const GUT = { from: 1, length: 560, ramp: 24, reward: 120, mouth: 70, charge: 170, close: 0.4 };
+// The charge: over the last GUT.charge metres of a swallowing dive the head comes down the jetty, eating it,
+// and meets you at the gut start. Mouth distance = gutStart + x * GUT.close, x = metres left to the gut.
+export function chargeAt(d) {
+  const k = diveAt(d);
+  if (k < GUT.from) return null;
+  const x = gutStart(k) - d;
+  return x > 0 && x <= GUT.charge ? { k, x, mouth: gutStart(k) + x * GUT.close } : null;
+}
 export function gutAt(d) {
   const u = d - DIVE.first - DIVE.length;
   if (u < 0) return -1;
@@ -128,7 +136,8 @@ export class Kraken {
     this.root.add(new THREE.Mesh(merged(p), vcMaterial));
     this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xffe14d });
     const eg = new THREE.SphereGeometry(1, 12, 8).scale(0.85, 0.55, 0.3);
-    for (const sx of [-1, 1]) { const e = new THREE.Mesh(eg, this.eyeMat); e.position.set(sx * 2.2, 7, -4.0); this.root.add(e); }
+    this.eyes = [];
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(eg, this.eyeMat); e.position.set(sx * 2.2, 7, -4.0); this.root.add(e); this.eyes.push(e); }
     this.root.rotation.y = Math.PI;            // the eyes face the bot
     this.root.visible = false;
     scene.add(this.root);
@@ -136,7 +145,18 @@ export class Kraken {
   }
 
   // a: 0..1 how far under the route is. down: the kraken has let go and sinks away.
-  update(a, down, player, t, dt) {
+  update(a, down, player, t, dt, mouthZ = null) {
+    if (mouthZ !== null) {
+      // Charging down the jetty: huge, low, the mouth (the gut's ring of teeth) at mouthZ, eyes above it.
+      const S = 2.3;
+      this.root.visible = true; this.sink = 0;
+      this.root.scale.setScalar(S);
+      this.root.position.set(Math.sin(t * 2.2) * 0.5, 0.5 + Math.sin(t * 4.4) * 0.3, mouthZ - 4.5 * S - 8);   // the head looms over the open mouth
+      for (const e of this.eyes) e.position.y = 9.6;
+      this.eyeMat.color.setHex(0xffe14d);
+      return;
+    }
+    if (this.root.scale.x !== 1) { this.root.scale.setScalar(1); for (const e of this.eyes) e.position.y = 7; }
     const on = a > 0.02;
     this.root.visible = on;
     if (!on) { this.sink = 0; return; }
@@ -365,10 +385,14 @@ export class Gut {
 
   // a: 0..1 inside. mouthZ: world z of the next mouth, or null. Walls follow the bot in STEP-metre steps.
   update(a, playerZ, mouthZ, t) {
-    this.mouth.visible = mouthZ !== null && Math.abs(mouthZ - playerZ) < 160;
+    this.mouth.visible = mouthZ !== null && Math.abs(mouthZ - playerZ) < 260;
     if (this.mouth.visible) { this.mouth.position.set(0, 1.5, mouthZ); this.mouth.rotation.z = Math.sin(t * 0.7) * 0.05; }
-    this.root.visible = a > 0.01;
+    // Before you are inside: only the throat shows, starting at the mouth that comes down the jetty.
+    const pre = a <= 0.01 && this.mouth.visible && mouthZ < playerZ;
+    this.root.visible = a > 0.01 || pre;
     if (!this.root.visible) return;
+    this.ribs.visible = this.spots.visible = !pre;
+    if (pre) { this.tunnel.position.set(0, 2.2, mouthZ - 1 - this.tunnelLen / 2); this.tunnel.scale.set(1, 1, 1); return; }
     const base = Math.floor(playerZ / STEP) * STEP;
     // The tunnel opens wider as it lets you go, so the light at the end grows.
     const open = 1 + (1 - a) * 1.8;

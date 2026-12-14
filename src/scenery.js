@@ -23,7 +23,7 @@ export function zoneAt(d) {
   for (const [name, len] of list) { if (u < len) return name; u -= len; }
   return 'sea';
 }
-export const ZONE_TEXT = { solar: '☀ Floating solar farm', wind: '🌬 Offshore wind park', harbour: '⚓ Shipping lane', oil: '🛢 Oil field', ice: '🧊 Ice field', deep: '🐙 The deep', dive: '🌀 Whirlpool! Going under…', gut: '🐙 Swallowed! Dodge the acid and the snapping valves' };
+export const ZONE_TEXT = { solar: '☀ Floating solar farm', wind: '🌬 Offshore wind park', harbour: '⚓ Shipping lane', oil: '🛢 Oil field', ice: '🧊 Ice field', deep: '🐙 The deep', dive: '🌀 Whirlpool! Going under…', gut: '🐙 Swallowed! Jump, slide and dodge what it ate' };
 
 // What stands beside the walkway. The route is cut into beats of BEAT metres and each beat holds one
 // piece or nothing ('open' is empty water). ODDS gives each zone's mix in percent. The pieces are

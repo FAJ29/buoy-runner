@@ -202,7 +202,7 @@ export class Atmosphere {
     fog.color.copy(this.fog);
     fog.near = CLEAR.near + (RAIN.near - CLEAR.near) * ar + (SNOW.near - CLEAR.near) * as;
     fog.far = CLEAR.far + (RAIN.far - CLEAR.far) * ar + (SNOW.far - CLEAR.far) * as;
-    if (uw > 0) { fog.near += (4 - fog.near) * uw; fog.far += (85 - fog.far) * uw; }
+    if (uw > 0) { fog.near += (4 - fog.near) * uw; fog.far += (85 + (this.farBoost || 0) - fog.far) * uw; }
     if (gu > 0) { fog.near += (3 - fog.near) * gu; fog.far += (70 - fog.far) * gu; }
 
     const w = this.world;

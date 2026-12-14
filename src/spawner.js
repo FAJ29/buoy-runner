@@ -21,12 +21,14 @@ const HIT = {
   bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },
   tentacle: { hw: 0.95, y0: 0, y1: 1.7, hd: 0.9 },
   acid: { hw: 0.95, y0: 0, y1: 5, hd: 0.9 },        // inside the kraken: an acid geyser bursts from the glowing lane: dodge
-  valve: { hw: 0.95, y0: 1.0, y1: 3.2, hd: 0.35 },  // inside the kraken: a fleshy throat valve hangs low: slide under
+  turbine: { hw: 3.4, y0: 0, y1: 0.68, hd: 0.36 },  // inside the kraken: a swallowed wind turbine tower lies across the bridge: jump
+  solar: { hw: 3.4, y0: 1.05, y1: 3.0, hd: 0.5 },   // inside the kraken: a torn floating-solar raft hangs across the bridge: slide under
+  rig: { hw: 0.95, y0: 0, y1: 4.2, hd: 0.55 },      // inside the kraken: a bent oil-rig leg stands in one lane: dodge
   wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
 };
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, valve: 8, wreck: 4 };
+const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 3, solar: 3, rig: 8 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;
 const ACID_STRIKE = 1.3;   // seconds before you reach it that the geyser bursts   // seconds before you reach it that the bolt lands
@@ -154,22 +156,57 @@ function boltMeshes() {
   return g;
 }
 
-// Inside the kraken. A throat valve: a fleshy lobe that hangs over one lane, teeth along its edge.
-// A wreck: the back half of a swallowed ship lying across two lanes, ribs bare, slime on it.
+// Inside the kraken: wrecks of everything it swallowed on the way out here, rusted and slimed.
+// wreck: the back half of a ship lying across two lanes (take the free lane).
+// turbine: a wind turbine tower lying across the bridge, nacelle and a broken blade at the side (jump).
+// solar: a torn floating-solar raft hanging across the bridge from slime strands (slide under).
+// rig: a bent lattice leg of an oil rig standing in one lane (dodge).
+const RUST = '#8a5a3a', SLIME = '#7ad65a';
+function slime(p, n, x0, x1, y0, y1, z, seed) {
+  for (let i = 0; i < n; i++) {
+    const f = (Math.sin((i + 1) * 12.9898 + seed) * 43758.5453) % 1, u = Math.abs(f);
+    p.push(blob(0.22 + u * 0.25, 0.08, 0.18 + u * 0.12, SLIME, x0 + (x1 - x0) * (i + u * 0.5) / n, y0 + (y1 - y0) * u, z + (u - 0.5) * 0.5, 0, i, 0, 8));
+  }
+}
 function gutGeometry(type) {
   const p = [];
-  if (type === 'valve') {
-    p.push(blob(1.15, 1.2, 0.45, '#8e2238', 0, 2.55, 0, 0, 0, 0, 14), blob(0.95, 0.7, 0.5, '#b03850', 0, 1.75, 0.05, 0, 0, 0, 12));
-    for (let i = 0; i < 6; i++) p.push(cone(0.11, 0.3, '#f4ecd8', -0.75 + i * 0.3, 1.12, 0.22, 6, Math.PI));
-    for (const x of [-1.05, 1.05]) p.push(tube([[x, 4.2, 0], [x * 1.05, 3.1, 0.1], [x * 0.95, 1.9, 0.05]], [0.18, 0.22, 0.12], '#6e1426', { radial: 6, steps: 6 }));
+  if (type === 'turbine') {
+    const W = '#dfe6ea';
+    p.push(strut([-4.7, 0.34, 0], [4.4, 0.4, 0.05], 0.34, W, 14, 0.27));
+    p.push(blob(1.0, 0.62, 0.6, '#cfd8dc', 5.0, 0.62, 0, 0, 0, 0.1, 12), blob(0.32, 0.32, 0.32, '#b8c2c8', 5.0, 0.62, 0.62, 0, 0, 0, 10));
+    p.push(tube([[5.0, 0.8, 0.7], [4.7, 2.6, 0.9], [4.3, 4.6, 1.2], [4.1, 5.4, 1.3]], [0.32, 0.26, 0.14, 0.06], W, { radial: 8, steps: 10, flat: 0.35, side: [0, 0, 1] }));
+    for (let i = 0; i < 5; i++) p.push(cone(0.12, 0.35 + (i % 3) * 0.15, W, -4.75, 0.2 + (i % 3) * 0.2, -0.2 + (i % 2) * 0.35, 6, 0, Math.PI / 2 + (i - 2) * 0.3));
+    for (const x of [-2.6, -0.4, 1.9]) p.push(strut([x, 0.36, 0], [x + 0.6, 0.38, 0], 0.355, RUST, 14));
+    slime(p, 7, -4.2, 4.0, 0.55, 0.72, 0.1, 1);
+  } else if (type === 'solar') {
+    const PANEL = '#1d3a6a', FRAME = '#d8dde2', FLOAT = '#eef2f4';
+    for (let i = 0; i < 4; i++) {
+      const x = -2.55 + i * 1.7, tilt = (i % 2 ? 1 : -1) * 0.22, y = 1.95 + (i % 2) * 0.15;
+      p.push(rbox(1.6, 0.07, 1.05, PANEL, x, y, 0, 0.12, 0, tilt, 0.03), rbox(1.66, 0.05, 1.1, FRAME, x, y - 0.06, 0, 0.12, 0, tilt, 0.02));
+      p.push(blob(0.55, 0.22, 0.4, FLOAT, x, y + 0.42, -0.3, 0, 0, tilt, 10));
+    }
+    p.push(strut([-3.5, 2.25, 0.35], [3.5, 2.3, 0.35], 0.06, FRAME, 6), strut([-3.5, 2.2, -0.35], [3.5, 2.15, -0.35], 0.06, FRAME, 6));
+    for (const x of [-3.3, -1.0, 1.1, 3.3]) p.push(tube([[x, 7.5, 0], [x + 0.2, 4.6, 0.1], [x, 2.45, 0]], [0.12, 0.08, 0.05], SLIME, { radial: 6, steps: 6 }));
+    for (let i = 0; i < 6; i++) p.push(tube([[-2.8 + i * 1.1, 1.85, 0.2], [-2.8 + i * 1.1, 1.45 + (i % 3) * 0.06, 0.25]], [0.06, 0.03], SLIME, { radial: 5, steps: 3 }));
+  } else if (type === 'rig') {
+    const Y = '#d9a21a';
+    p.push(strut([-0.55, 0, 0.2], [-0.15, 4.3, -0.2], 0.15, Y, 8), strut([0.55, 0, 0.2], [0.35, 4.1, -0.3], 0.15, Y, 8));
+    for (let i = 0; i < 4; i++) {
+      const y0 = 0.2 + i * 1.0, y1 = y0 + 1.0;
+      p.push(strut([-0.5 + y0 * 0.09, y0, 0.15], [0.5 - y1 * 0.04, y1, 0.1], 0.06, i % 2 ? RUST : Y, 6));
+      p.push(strut([0.5 - y0 * 0.04, y0, 0.15], [-0.5 + y1 * 0.09, y1, 0.1], 0.06, Y, 6));
+    }
+    p.push(rbox(1.5, 0.18, 1.1, RUST, 0.1, 4.25, -0.25, 0.25, 0, -0.18, 0.06));
+    p.push(blob(0.5, 0.25, 0.5, '#2a2e36', 0, 0.12, 0, 0, 0, 0, 10));
+    slime(p, 5, -0.5, 0.5, 0.3, 3.8, 0.25, 3);
   } else {
     // Centred on the middle of its two lanes, bow toward +X: the hull lies on its side, open on top.
-    const H = '#5a4a3a', R = '#8a5a3a', S = '#7ad65a';
+    const H = '#5a4a3a';
     const h = hull(4.4, 2.2, 1.6, H, 0, 0, 0, { bow: 0.7 });
     h.rotateY(-Math.PI / 2).rotateX(0.35).translate(0, 1.6, 0);
     p.push(h);
-    for (let i = 0; i < 5; i++) { const x = -1.6 + i * 0.8; p.push(tube([[x, 0.1, -1.0], [x, 2.4, -0.7], [x, 2.6, 0.3], [x, 1.9, 0.9]], [0.1, 0.09, 0.08, 0.06], R, { radial: 5, steps: 8 })); }
-    for (let i = 0; i < 6; i++) p.push(blob(0.35 + (i % 3) * 0.15, 0.12, 0.3, S, -1.8 + i * 0.75, 0.08 + (i % 2) * 1.4, 0.5 - (i % 3) * 0.5, 0, i, 0, 8));
+    for (let i = 0; i < 5; i++) { const x = -1.6 + i * 0.8; p.push(tube([[x, 0.1, -1.0], [x, 2.4, -0.7], [x, 2.6, 0.3], [x, 1.9, 0.9]], [0.1, 0.09, 0.08, 0.06], RUST, { radial: 5, steps: 8 })); }
+    for (let i = 0; i < 6; i++) p.push(blob(0.35 + (i % 3) * 0.15, 0.12, 0.3, SLIME, -1.8 + i * 0.75, 0.08 + (i % 2) * 1.4, 0.5 - (i % 3) * 0.5, 0, i, 0, 8));
   }
   return merged(p);
 }
@@ -411,7 +448,7 @@ export class Spawner {
         mesh = tentacleMeshes();
       } else if (type === 'acid') {
         mesh = acidMeshes();
-      } else if (type === 'valve' || type === 'wreck') {
+      } else if (type === 'wreck' || type === 'turbine' || type === 'solar' || type === 'rig') {
         mesh = new THREE.Mesh(gutGeometry(type), vcMaterial);
       } else if (type === 'tsunami') {
         // The wave, the holes it leaves in up to two lanes, and the same lane warnings as the ship.
@@ -673,12 +710,12 @@ export class Spawner {
     return 16;
   }
 
-  // Inside the kraken: geysers, throat valves and wrecks, and more coins than anywhere else
-  // (everything it ever swallowed). One lane is always open.
+  // Inside the kraken: wrecks of the earlier zones (ship, wind turbine, floating solar, oil rig) and acid,
+  // with more coins than anywhere else (everything it ever swallowed). There is always a way through.
   _gutRow(z, d) {
     const r = R();
     const treasure = (lanes, zz, n = 7) => lanes.forEach((l) => this._coinLine(l, zz, n));
-    if (r < 0.32) {
+    if (r < 0.16) {
       const lane = pick([0, 1, 2]);
       const o = this._obstacle('acid', lane, z - 8);
       Object.assign(o, { live: false, struck: false });
@@ -687,14 +724,25 @@ export class Spawner {
       treasure([0, 1, 2].filter((l) => l !== lane), z - 8, 6);
       return 14;
     }
-    if (r < 0.66) {
-      const lanes = shuffle([0, 1, 2]).slice(0, R() < 0.5 ? 2 : 1);
-      lanes.forEach((l) => this._obstacle('valve', l, z));
-      for (let k = -2; k <= 2; k++) this._coin(LANES[lanes[0]], 0.55, z + k * 1.8);      // a low line under one valve
+    if (r < 0.37) {                             // the turbine tower across all lanes: jump
+      const o = this._obstacle('turbine', 1, z);
+      o.mesh.rotation.y = R() < 0.5 ? 0 : Math.PI;
+      for (let k = -2; k <= 2; k++) this._coin(LANES[1], 1.4 + (2 - Math.abs(k)) * 0.35, z + k * 1.7);  // an arc over it
+      return 6;
+    }
+    if (r < 0.58) {                             // the solar raft across all lanes: slide under
+      const o = this._obstacle('solar', 1, z);
+      o.mesh.rotation.y = R() < 0.5 ? 0 : Math.PI;
+      for (let k = -2; k <= 2; k++) this._coin(LANES[pick([0, 1, 2])], 0.5, z + k * 1.8);
+      return 6;
+    }
+    if (r < 0.79) {                             // rig legs in one or two lanes: dodge
+      const lanes = shuffle([0, 1, 2]).slice(0, R() < 0.55 ? 2 : 1);
+      lanes.forEach((l) => { const o = this._obstacle('rig', l, z); o.mesh.rotation.y = (R() - 0.5) * 0.8; });
       treasure([0, 1, 2].filter((l) => !lanes.includes(l)), z);
       return 4;
     }
-    const left = R() < 0.5;                     // the wreck covers lanes 0-1 or 1-2
+    const left = R() < 0.5;                     // the ship covers lanes 0-1 or 1-2
     const o = this._obstacle('wreck', left ? 0 : 1, z);
     o.cx = (LANES[left ? 0 : 1] + LANES[left ? 1 : 2]) / 2;
     o.mesh.position.x = o.cx;
@@ -908,8 +956,8 @@ export class Spawner {
         u.bolt.visible = acid || t - o.strikeT < 0.35 || Math.sin((t - o.strikeT) * 40) > -0.3;
         u.strip.material.opacity = 0.6;
       }
-    } else if (o.type === 'valve') {
-      o.mesh.scale.set(1 + Math.sin(t * 3.1 + o.z) * 0.04, 1 + Math.sin(t * 2.3 + o.z) * 0.06, 1);      // it breathes
+    } else if (o.type === 'solar') {
+      o.mesh.rotation.z = Math.sin(t * 1.3 + o.z) * 0.03;      // the raft sways on its slime strands
     } else if (o.type === 'tsunami') {
       const ttr = (pz - o.z) / Math.max(speed, 1), w = o.wave;
       if (o.state === 'wait' && ttr <= TSUNAMI.warn) { o.state = 'warn'; on.tsunamiWarn?.(o); }
