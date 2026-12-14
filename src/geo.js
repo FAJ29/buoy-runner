@@ -42,3 +42,59 @@ export function merged(parts) {
 
 // One shared material for every vertex-coloured mesh.
 export const vcMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+// ---------- smooth shapes for living things (v52) ----------
+// Machines and cargo stay hard-edged boxes. Animals are built from these two: an egg, and a tube
+// that follows a path and changes thickness along it. Both shade smoothly and merge with the boxes.
+
+// An ellipsoid with radii rx, ry, rz.
+export const blob = (rx, ry, rz, color, x = 0, y = 0, z = 0, rotX = 0, rotY = 0, rotZ = 0, seg = 12) => {
+  const g = new THREE.SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.7)));
+  g.scale(rx, ry, rz);
+  return place(g, color, x, y, z, rotX, rotY, rotZ);
+};
+
+// The top half of an ellipsoid (a dome, open below).
+export const dome = (rx, ry, rz, color, x = 0, y = 0, z = 0, seg = 12) => {
+  const g = new THREE.SphereGeometry(1, seg, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  g.scale(rx, ry, rz);
+  return place(g, color, x, y, z);
+};
+
+// A tube through pts ([x, y, z] each) whose radius follows radii (spread evenly along the path).
+// flat squeezes the cross-section sideways (1 = round). Both ends close to a point.
+export function tube(pts, radii, color, { radial = 8, steps = 12, flat = 1 } = {}) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const rAt = (u) => {
+    const f = u * (radii.length - 1), i = Math.min(radii.length - 2, Math.floor(f)), k = f - i;
+    return radii[i] + (radii[i + 1] - radii[i]) * (k * k * (3 - 2 * k));
+  };
+  const pos = [], uv = [], idx = [];
+  const T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), P = new THREE.Vector3();
+  const ref = new THREE.Vector3(0, 0, 1);
+  for (let s = 0; s <= steps; s++) {
+    const u = s / steps;
+    curve.getPoint(u, P); curve.getTangent(u, T);
+    // A steady frame: "side" is as close to world Z as the path allows, so fins and bellies stay put.
+    N.copy(ref).addScaledVector(T, -ref.dot(T));
+    if (N.lengthSq() < 1e-4) N.set(1, 0, 0).addScaledVector(T, -T.x);
+    N.normalize();
+    B.crossVectors(T, N).normalize();
+    const r = s === 0 || s === steps ? Math.min(rAt(u), 0.02) : rAt(u);
+    for (let k = 0; k <= radial; k++) {
+      const a = (k / radial) * Math.PI * 2, c = Math.cos(a) * r * flat, d = Math.sin(a) * r;
+      pos.push(P.x + N.x * c + B.x * d, P.y + N.y * c + B.y * d, P.z + N.z * c + B.z * d);
+      uv.push(k / radial, u);
+    }
+  }
+  for (let s = 0; s < steps; s++) for (let k = 0; k < radial; k++) {
+    const a = s * (radial + 1) + k, b = a + 1, c = a + radial + 1, d = c + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return paint(g, color);
+}

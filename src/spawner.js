@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { LANES, STAGES, POWERS, PHYS, speedAt } from './config.js';
 import { rng, randomSeed } from './meta.js';
-import { box, cyl, cone, merged, vcMaterial } from './geo.js';
+import { box, cyl, cone, blob, tube, merged, vcMaterial } from './geo.js';
 import { bendObject } from './bend.js';
 
 // Hitboxes relative to the obstacle's position (lane centre, deck level).
@@ -76,12 +76,13 @@ function obstacleGeometry(type) {
 // A low flock: three gulls with wings that flap.
 function gullMeshes() {
   const g = new THREE.Group();
+  // Smooth birds: a plump body, round head, pointed beak, fan tail; wings with dark tips.
   const bodyGeo = merged([
-    box(0.22, 0.2, 0.6, '#f7f7f2', 0, 0, 0), box(0.18, 0.18, 0.2, '#f7f7f2', 0, 0.08, -0.36),
-    box(0.06, 0.05, 0.14, '#ffb020', 0, 0.06, -0.52), box(0.2, 0.05, 0.2, '#9aa3ad', 0, 0.02, 0.36),
-    box(0.04, 0.04, 0.04, '#111111', 0.08, 0.13, -0.42), box(0.04, 0.04, 0.04, '#111111', -0.08, 0.13, -0.42),
+    blob(0.13, 0.12, 0.34, '#f7f7f2', 0, 0, 0, 0, 0, 0, 8), blob(0.1, 0.1, 0.11, '#f7f7f2', 0, 0.09, -0.36, 0, 0, 0, 8),
+    cone(0.035, 0.16, '#ffb020', 0, 0.07, -0.52, 5, -Math.PI / 2), blob(0.11, 0.025, 0.14, '#9aa3ad', 0, 0.02, 0.4, 0, 0, 0, 6),
+    blob(0.022, 0.022, 0.022, '#111111', 0.075, 0.12, -0.42, 0, 0, 0, 5), blob(0.022, 0.022, 0.022, '#111111', -0.075, 0.12, -0.42, 0, 0, 0, 5),
   ]);
-  const wingGeo = merged([box(0.62, 0.04, 0.3, '#dfe3e8', 0.31, 0, 0), box(0.2, 0.045, 0.24, '#3a3f46', 0.58, 0, 0.02)]);
+  const wingGeo = merged([blob(0.34, 0.025, 0.17, '#dfe3e8', 0.32, 0, 0, 0, 0, 0, 8), blob(0.16, 0.028, 0.12, '#3a3f46', 0.66, 0, 0.03, 0, 0.25, 0, 6)]);
   g.userData.birds = [];
   const SPOTS = [[-0.45, 1.35, 0], [0.4, 1.6, 0.6], [0.05, 1.15, 1.1]];
   // The three bodies are one mesh (one draw call, not three); only the wings move on their own.
@@ -107,12 +108,13 @@ function tentacleMeshes() {
   const strip = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.04, 5, 1, 1, 4),
     new THREE.MeshBasicMaterial({ color: '#ff3b5c', transparent: true, opacity: 0.45, depthWrite: false }));
   strip.position.y = 0.05;
+  // A smooth, tapering arm with a curled tip and a row of suckers on each flank.
   const P = '#8e2f52', S = '#f0b3c4', parts = [];
-  for (let i = 0; i < 7; i++) {
-    const w = 1.5 - i * 0.16, y = 0.45 + i * 0.9;
-    parts.push(box(w, 0.92, w, i % 2 ? P : '#a23a60', 0, y, 0));
-    parts.push(box(w * 0.45, 0.34, 0.14, S, 0, y, w / 2));
-    parts.push(box(w * 0.45, 0.34, 0.14, S, 0, y, -w / 2));
+  parts.push(tube([[0, 0, 0], [0, 1.6, 0], [0, 3.2, 0], [0, 4.7, 0], [0.1, 5.7, 0], [0.45, 6.2, 0]], [0.8, 0.74, 0.62, 0.48, 0.34, 0.2], P, { radial: 10, steps: 16 }));
+  for (let i = 0; i < 6; i++) {
+    const y = 0.6 + i * 0.9, r = 0.72 - i * 0.085;
+    parts.push(blob(0.17 - i * 0.012, 0.17 - i * 0.012, 0.08, S, 0, y, r, 0, 0, 0, 6));
+    parts.push(blob(0.17 - i * 0.012, 0.17 - i * 0.012, 0.08, S, 0, y, -r, 0, 0, 0, 6));
   }
   const arm = new THREE.Mesh(merged(parts), vcMaterial);
   g.add(strip, arm);

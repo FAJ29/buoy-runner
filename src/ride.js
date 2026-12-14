@@ -2,7 +2,7 @@
 // carries it on a board for about ten seconds. No obstacles there (see quietZone in main.js), only
 // coins that weave across the lanes. The lift is real: the bot's ground level goes up with the wave.
 import * as THREE from 'three';
-import { box, merged, vcMaterial } from './geo.js';
+import { box, blob, tube, merged, vcMaterial } from './geo.js';
 
 // The route repeats every 2200 m: jet ski 430, wave ride 700, cross current 1150, drone 1500, dive 2150.
 // Stretches at 700 m, 2900 m, 5100 m ...
@@ -92,13 +92,17 @@ export function diveUnder(d) {
 export class Kraken {
   constructor(scene) {
     const P = '#5a1d3a', Q = '#74284c', p = [];
-    p.push(box(9, 7, 7, P, 0, 6, 0), box(7, 5, 6, Q, 0, 11, 0.5), box(4.5, 3.5, 4.5, P, 0, 14.5, 1));
-    for (let i = 0; i < 6; i++) p.push(box(1.6, 5, 1.6, i % 2 ? P : Q, -5 + i * 2, 1, -1.5, 0, 0, (i - 2.5) * 0.12));
+    // A huge soft mantle that leans back, and six arms that hang and curl below it.
+    p.push(blob(5.0, 4.2, 4.2, P, 0, 6, 0, 0, 0, 0, 18), blob(4.0, 4.6, 3.6, Q, 0, 10.5, 1.0, 0.25, 0, 0, 16), blob(2.6, 3.2, 2.6, P, 0, 14.4, 2.2, 0.35, 0, 0, 12));
+    for (let i = 0; i < 6; i++) {
+      const x = -5 + i * 2, out = (i - 2.5) * 0.9;
+      p.push(tube([[x, 4.5, -1.5], [x + out * 0.4, 2, -2.2], [x + out, -0.5, -2.6], [x + out * 1.5, -2.5, -2.0], [x + out * 1.3, -3.6, -1.0]], [0.95, 0.8, 0.6, 0.4, 0.2], i % 2 ? P : Q, { radial: 8, steps: 12 }));
+    }
     this.root = new THREE.Group();
     this.root.add(new THREE.Mesh(merged(p), vcMaterial));
     this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xffe14d });
-    const eg = new THREE.BoxGeometry(1.5, 0.9, 0.3);
-    for (const sx of [-1, 1]) { const e = new THREE.Mesh(eg, this.eyeMat); e.position.set(sx * 2.3, 7, -3.6); this.root.add(e); }
+    const eg = new THREE.SphereGeometry(1, 12, 8).scale(0.85, 0.55, 0.3);
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(eg, this.eyeMat); e.position.set(sx * 2.2, 7, -4.0); this.root.add(e); }
     this.root.rotation.y = Math.PI;            // the eyes face the bot
     this.root.visible = false;
     scene.add(this.root);

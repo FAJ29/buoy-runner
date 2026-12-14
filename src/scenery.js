@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { diveAt } from './ride.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { box, cyl, merged, vcMaterial } from './geo.js';
+import { blob, dome, tube, box, cyl, cone, merged, vcMaterial } from './geo.js';
 import { WATER_Y, WAVES, seaUniforms, seaMaterial } from './water.js';
 import { bendUniforms } from './bend.js';
 
@@ -286,37 +286,40 @@ function sailboatGeometry() {
 
 // The deep. A kraken's head, nose toward +Z, and one tentacle that stands on the origin.
 function krakenGeometry() {
-  const P = '#8e2f52', P2 = '#b0446c';
+  // A round mantle that leans back, a brow, and two big lit eyes facing +Z.
+  const P = '#8e2f52', P2 = '#a83d64';
   return merged([
-    cyl(3.4, 2.6, P, 0, 0.6, 0, 9), cyl(2.7, 2.2, P2, 0, 2.6, -0.4, 8), cyl(1.8, 1.6, P, 0, 4.2, -0.9, 7),
-    box(1.0, 1.0, 0.3, '#ffe08a', -1.5, 1.3, 3.1), box(1.0, 1.0, 0.3, '#ffe08a', 1.5, 1.3, 3.1),
-    box(0.3, 0.8, 0.34, '#0c0f14', -1.5, 1.3, 3.14), box(0.3, 0.8, 0.34, '#0c0f14', 1.5, 1.3, 3.14),
+    blob(3.5, 2.6, 3.3, P, 0, 1.0, 0, 0, 0, 0, 16), blob(2.8, 3.2, 2.7, P2, 0, 3.4, -0.7, -0.25, 0, 0, 16),
+    blob(1.7, 2.0, 1.7, P, 0, 5.6, -1.5, -0.35, 0, 0, 12), blob(3.0, 0.5, 1.2, P, 0, 2.3, 2.3, 0.3),
+    blob(0.75, 0.75, 0.35, '#ffe08a', -1.5, 1.4, 3.0), blob(0.75, 0.75, 0.35, '#ffe08a', 1.5, 1.4, 3.0),
+    blob(0.2, 0.6, 0.2, '#0c0f14', -1.5, 1.4, 3.28), blob(0.2, 0.6, 0.2, '#0c0f14', 1.5, 1.4, 3.28),
   ]);
 }
 function tentacleGeometry() {
-  const P = '#8e2f52', S = '#f0b3c4', p = [];
-  for (let i = 0; i < 6; i++) {
-    const w = 1.5 - i * 0.2, lean = i * i * 0.07;
-    p.push(box(w, 1.7, w, P, lean, 0.6 + i * 1.6, 0, 0, 0, -i * 0.12));
-    p.push(box(w * 0.5, 0.5, 0.12, S, lean, 0.6 + i * 1.6, w / 2));
-  }
+  // One arm rising out of the sea: it tapers, leans over at the top, and carries a row of suckers.
+  const P = '#8e2f52', S = '#f0b3c4', path = [], p = [];
+  for (let i = 0; i <= 6; i++) path.push([i * i * 0.07, -0.4 + i * 1.65, 0]);
+  p.push(tube(path, [0.85, 0.8, 0.68, 0.55, 0.42, 0.3, 0.16], P, { radial: 9, steps: 14 }));
+  for (let i = 0; i < 6; i++) p.push(blob(0.2 - i * 0.02, 0.2 - i * 0.02, 0.1, S, i * i * 0.07 + 0.02, 0.6 + i * 1.55, 0.72 - i * 0.09, 0, 0, 0, 6));
   return merged(p);
 }
 // One hump of a sea serpent, an arch across X, and its head.
 function humpGeometry() {
-  const G = '#2f8f6a', Y = '#e6d36a', p = [];
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 6) * Math.PI;
-    p.push(box(1.6, 1.3, 1.3, i % 2 ? G : '#3aa87e', -Math.cos(a) * 3, Math.sin(a) * 2.6 - 0.5, 0, 0, 0, Math.PI / 2 - a));
-    p.push(box(0.5, 0.5, 0.2, Y, -Math.cos(a) * 3.5, Math.sin(a) * 3.2 - 0.5, 0, 0, 0, Math.PI / 2 - a));
-  }
+  // One coil of the sea serpent: a smooth arch across X with a row of back fins.
+  const G = '#2f8f6a', Y = '#e6d36a', path = [], p = [];
+  for (let i = 0; i <= 6; i++) { const a = (i / 6) * Math.PI; path.push([-Math.cos(a) * 3, Math.sin(a) * 2.6 - 0.5, 0]); }
+  p.push(tube(path, [0.75, 0.8, 0.8, 0.8, 0.75], G, { radial: 9, steps: 14 }));
+  for (let i = 1; i < 6; i++) { const a = (i / 6) * Math.PI; p.push(cone(0.22, 0.6, Y, -Math.cos(a) * 3.62, Math.sin(a) * 3.2 - 0.5, 0, 5, 0, Math.PI / 2 - a)); }
   return merged(p);
 }
 function serpentHeadGeometry() {
-  const G = '#2f8f6a';
+  // Neck out of the water, head turned toward +X, yellow eyes and a crest.
+  const G = '#2f8f6a', L = '#3aa87e';
   return merged([
-    box(1.4, 5, 1.3, G, 0, 2, 0, 0, 0, -0.2), box(2.6, 1.3, 1.5, '#3aa87e', 1.2, 4.9, 0), box(1.6, 0.4, 1.3, G, 1.9, 4.1, 0, 0, 0, -0.25),
-    box(0.3, 0.3, 1.56, '#ffe08a', 1.5, 5.2, 0), box(0.5, 0.9, 0.2, '#e6d36a', -0.3, 5.9, 0), box(0.5, 0.7, 0.2, '#e6d36a', -0.9, 5.3, 0),
+    tube([[-0.4, -0.6, 0], [-0.5, 1.6, 0], [-0.1, 3.6, 0], [0.7, 4.9, 0]], [0.75, 0.7, 0.62, 0.6], G, { radial: 9, steps: 12 }),
+    blob(1.45, 0.72, 0.8, L, 1.4, 5.0, 0, 0, 0, -0.1), blob(1.0, 0.3, 0.62, G, 1.9, 4.45, 0, 0, 0, -0.22),
+    blob(0.17, 0.17, 0.17, '#ffe08a', 1.7, 5.3, 0.62, 0, 0, 0, 6), blob(0.17, 0.17, 0.17, '#ffe08a', 1.7, 5.3, -0.62, 0, 0, 0, 6),
+    cone(0.2, 0.7, '#e6d36a', 0.2, 5.6, 0, 5, 0, 0.5), cone(0.2, 0.6, '#e6d36a', -0.35, 4.8, 0, 5, 0, 0.9),
   ]);
 }
 // A wreck that still sails: dark hull, torn grey sails, bow toward -Z.
@@ -331,27 +334,39 @@ function ghostShipGeometry() {
   return merged(p);
 }
 function jellyGeometry() {
-  const p = [cyl(0.7, 0.5, '#ffffff', 0, 0.3, 0, 8), cyl(0.45, 0.3, '#ffffff', 0, 0.65, 0, 8)];
-  for (let i = 0; i < 4; i++) p.push(box(0.1, 1.3, 0.1, '#ffffff', Math.cos(i * 1.57) * 0.4, -0.55, Math.sin(i * 1.57) * 0.4));
+  // A bell and eight trailing threads.
+  const W = '#ffffff', p = [dome(0.72, 0.62, 0.72, W, 0, 0.2, 0, 12), blob(0.5, 0.16, 0.5, W, 0, 0.2, 0, 0, 0, 0, 10)];
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, x = Math.cos(a) * 0.42, z = Math.sin(a) * 0.42;
+    p.push(tube([[x, 0.15, z], [x * 1.15, -0.35, z * 1.15], [x * 0.85, -0.85, z * 0.85], [x * 1.05, -1.35, z * 1.05]], [0.06, 0.05, 0.04, 0.03], W, { radial: 4, steps: 6 }));
+  }
   return merged(p);
 }
 
-// Blocky whale, nose toward +X, about 13 m long.
+// Whale, nose toward +X, about 13 m long.
 function whaleGeometry() {
+  // A humpback: one smooth body from tail to snout, pale belly, flukes, long flippers.
   const D = '#44719f', L = '#eef4f8';
   return merged([
-    box(7, 2.4, 2.4, D, 0, 0, 0), box(2.2, 2.1, 2.2, D, 4.4, -0.05, 0), box(2.8, 1.7, 1.7, D, -4.7, 0.1, 0),
-    box(2.2, 1.0, 1.0, D, -6.9, 0.2, 0), box(1.3, 0.28, 4.4, D, -8.3, 0.3, 0),
-    box(9.6, 0.5, 2.0, L, 0.9, -1.2, 0), box(1.0, 0.8, 0.22, D, -2, 1.5, 0),
-    box(1.7, 0.26, 1.5, D, 1.6, -0.95, 1.8, 0.5), box(1.7, 0.26, 1.5, D, 1.6, -0.95, -1.8, -0.5),
-    box(0.28, 0.28, 0.1, '#0c0f14', 4.6, 0.25, 1.12), box(0.28, 0.28, 0.1, '#0c0f14', 4.6, 0.25, -1.12),
+    tube([[-8.2, 0.35, 0], [-6.6, 0.25, 0], [-4.2, 0.1, 0], [-1, 0, 0], [2.2, -0.05, 0], [4.4, -0.1, 0], [5.6, -0.2, 0]],
+      [0.2, 0.55, 1.05, 1.42, 1.4, 1.1, 0.5], D, { radial: 12, steps: 22 }),
+    blob(5.2, 0.55, 1.05, L, 0.9, -1.0, 0, 0, 0, 0, 14),
+    blob(0.75, 0.13, 1.2, D, -8.6, 0.4, 1.15, 0, 0.5, 0, 8), blob(0.75, 0.13, 1.2, D, -8.6, 0.4, -1.15, 0, -0.5, 0, 8),
+    blob(0.55, 0.42, 0.12, D, -2.2, 1.45, 0, 0, 0, 0.3, 8),
+    blob(1.1, 0.12, 0.55, D, 1.6, -0.95, 1.75, 0.5, 0.35, 0, 8), blob(1.1, 0.12, 0.55, D, 1.6, -0.95, -1.75, -0.5, -0.35, 0, 8),
+    blob(0.14, 0.14, 0.06, '#0c0f14', 4.5, 0.2, 1.02, 0, 0, 0, 6), blob(0.14, 0.14, 0.06, '#0c0f14', 4.5, 0.2, -1.02, 0, 0, 0, 6),
   ]);
 }
 function dolphinGeometry() {
-  const D = '#6f8da6';
+  // Sleek body with a beak, a curved dorsal fin, flukes and flippers; pale underneath.
+  const D = '#6f8da6', L = '#e3ebf1';
   return merged([
-    box(1.7, 0.5, 0.5, D, 0, 0, 0), box(0.6, 0.24, 0.24, D, 1.1, -0.05, 0), box(0.6, 0.3, 0.3, D, -1.1, 0.02, 0),
-    box(0.4, 0.1, 0.8, D, -1.55, 0.05, 0), box(0.34, 0.32, 0.08, D, -0.05, 0.38, 0), box(1.5, 0.12, 0.4, '#e3ebf1', 0.1, -0.24, 0),
+    tube([[-1.6, 0.06, 0], [-1.1, 0.03, 0], [-0.4, 0, 0], [0.4, 0, 0], [0.95, -0.03, 0], [1.3, -0.06, 0], [1.62, -0.08, 0]],
+      [0.05, 0.13, 0.27, 0.3, 0.22, 0.1, 0.06], D, { radial: 10, steps: 18 }),
+    blob(0.8, 0.12, 0.2, L, 0.15, -0.2, 0, 0, 0, 0, 10),
+    blob(0.2, 0.26, 0.04, D, -0.12, 0.36, 0, 0, 0, 0.55, 8),
+    blob(0.2, 0.04, 0.3, D, -1.68, 0.07, 0.22, 0, 0.5, 0, 8), blob(0.2, 0.04, 0.3, D, -1.68, 0.07, -0.22, 0, -0.5, 0, 8),
+    blob(0.22, 0.04, 0.12, D, 0.45, -0.2, 0.3, 0.5, 0.4, 0, 6), blob(0.22, 0.04, 0.12, D, 0.45, -0.2, -0.3, -0.5, -0.4, 0, 6),
   ]);
 }
 
