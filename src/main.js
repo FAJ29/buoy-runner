@@ -1389,7 +1389,7 @@ const RIG_FRONT_WIDE = { theta: 0.335, r: 4.87, h: 1.9, lookX: 1.4, lookY: 1.05,
 // This camera looks back along the walkway, so +X is on the left of the screen. Read only: copy before changing.
 function rigFront() { return camera.aspect < 0.8 ? RIG_FRONT_TALL : RIG_FRONT_WIDE; }
 const RIG_OVER = { theta: 0.4, r: 5.2, h: 2.1, lookX: 1.9, lookY: 0.95, lookZ: 0, follow: 1, lookFollow: 1 };
-const RIG_CHASE = { theta: Math.PI, r: 6.2, h: 3.4, lookX: 0, lookY: 1.3, lookZ: -7, follow: 0.55, lookFollow: 0.7 };
+const RIG_CHASE = { theta: Math.PI, r: 5.8, h: 2.75, lookX: 0, lookY: 1.2, lookZ: -8, follow: 0.6, lookFollow: 0.7 };   // low, close behind the bot
 const RIG_OVER_TALL = { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 };
 const IDLE_STATES = new Set(['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board']);
 // Per-frame arguments for the modules' update(), filled in place each frame.
@@ -1414,9 +1414,11 @@ function updateCamera(dt) {
 
   const p = player.root.position;
   camera.position.set(p.x * rig.follow + rig.r * Math.sin(rig.theta), rig.h + (p.y - player.ground) * 0.35 + player.ground * 0.9, p.z - rig.r * Math.cos(rig.theta));
-  if (g.shake > 0 && !settings.reduceMotion) {
-    camera.position.x += (Math.random() - 0.5) * g.shake * 0.6;
-    camera.position.y += (Math.random() - 0.5) * g.shake * 0.6;
+  // Impact shake: smooth (layered sine waves, not a random jump each frame), strongest right at the hit.
+  const tr = settings.reduceMotion ? 0 : Math.min(1, g.shake * 1.6), tq = tr * tr, sr = g.real * 31;
+  if (tq > 0) {
+    camera.position.x += (Math.sin(sr) + Math.sin(sr * 2.3 + 1.7) * 0.5) * tq * 0.32;
+    camera.position.y += (Math.sin(sr * 1.37 + 0.6) + Math.sin(sr * 2.9 + 2.1) * 0.5) * tq * 0.26;
   }
   g.camDip = Math.max(0, g.camDip - dt * 0.9);
   camera.position.y -= Math.sin(Math.min(1, g.camDip / 0.14) * Math.PI) * 0.09;
@@ -1426,9 +1428,11 @@ function updateCamera(dt) {
   g.lastX = p.x;
   const chase = st === 'playing' && !g.swoop && !settings.reduceMotion;
   g.camRoll += ((chase ? clamp(vx * -0.006, -0.05, 0.05) : 0) - g.camRoll) * Math.min(1, dt * 8);
-  camera.rotateZ(g.camRoll);
-  const rush = st === 'playing' && !settings.reduceMotion ? 5 * clamp((g.speed - 14) / 22, 0, 1) : 0;
-  const fov = camera.userData.baseFov + rush + (g.powers.speed > 0 && st === 'playing' ? 12 : 0);
+  camera.rotateZ(g.camRoll + (tq > 0 ? Math.sin(sr * 0.83 + 4) * tq * 0.045 : 0));
+  // The view widens with speed (and more on the jet ski or a Speed boost), so going fast feels fast.
+  const play = st === 'playing' && !settings.reduceMotion;
+  const rush = play ? 9 * clamp((g.speed - 12) / 30, 0, 1) + (g.jetK >= 0 ? 4 : 0) : 0;
+  const fov = camera.userData.baseFov + rush + (g.powers.speed > 0 && st === 'playing' ? 10 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) {
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
