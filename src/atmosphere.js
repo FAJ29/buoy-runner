@@ -130,6 +130,7 @@ export class Atmosphere {
     this.now.dir = new THREE.Vector3();
     this.fog = new THREE.Color();
     this.night = 0;
+    this.gut = 0;             // 0..1: inside the kraken (dark red flesh light)
     this.under = 0;           // 0..1: the route is under the sea (the dive); the game sets it
     this.aurora = 0.6;        // how strong the aurora is at full night, 0..1; the game raises it far from shore
     this.sky = new THREE.Mesh(
@@ -181,6 +182,13 @@ export class Atmosphere {
       n.hemiSky.lerp(_t.set(0x58c8d8), uw * 0.8); n.hemiGnd.lerp(_t.set(0x0a3a52), uw * 0.8);
       n.sun.lerp(_t.set(0x9fe8f0), uw * 0.7);
     }
+    const gu = this.gut;
+    if (gu > 0) {
+      // Inside the kraken: warm red murk, pink light from the walls, a cold glow from the spots.
+      n.hor.lerp(_t.set(0x3a0614), gu); n.zen.lerp(_t.set(0x5a0c20), gu);
+      n.hemiSky.lerp(_t.set(0xff8a9a), gu * 0.85); n.hemiGnd.lerp(_t.set(0x3a0818), gu * 0.85);
+      n.sun.lerp(_t.set(0xffc2b0), gu * 0.8);
+    }
     const ar = weather.amount.rain * (1 - uw), as = weather.amount.snow * (1 - uw), flash = weather.flash * (1 - uw);
     const dim = 0.25 + 0.75 * (1 - n.night);            // weather greys are darker at night
     mixTint(n.hor, 0.9, dim, ar, as); mixTint(n.zen, 0.75, dim, ar, as); mixTint(n.cloudLit, 0.7, dim, ar, as);
@@ -195,6 +203,7 @@ export class Atmosphere {
     fog.near = CLEAR.near + (RAIN.near - CLEAR.near) * ar + (SNOW.near - CLEAR.near) * as;
     fog.far = CLEAR.far + (RAIN.far - CLEAR.far) * ar + (SNOW.far - CLEAR.far) * as;
     if (uw > 0) { fog.near += (4 - fog.near) * uw; fog.far += (85 - fog.far) * uw; }
+    if (gu > 0) { fog.near += (3 - fog.near) * gu; fog.far += (70 - fog.far) * gu; }
 
     const w = this.world;
     w.sun.color.copy(n.sun);

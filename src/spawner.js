@@ -19,13 +19,17 @@ const HIT = {
   gull: { hw: 0.95, y0: 0.85, y1: 2.2, hd: 0.7 },    // low flock of seagulls: slide under or dodge
   snowball: { hw: 0.9, y0: 0, y1: 1.9, hd: 0.9 },    // snow only: giant snowball rolls at you, dodge it
   bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },
-  tentacle: { hw: 0.95, y0: 0, y1: 1.7, hd: 0.9 },   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
+  tentacle: { hw: 0.95, y0: 0, y1: 1.7, hd: 0.9 },
+  acid: { hw: 0.95, y0: 0, y1: 5, hd: 0.9 },        // inside the kraken: an acid geyser bursts from the glowing lane: dodge
+  valve: { hw: 0.95, y0: 1.0, y1: 3.2, hd: 0.35 },  // inside the kraken: a fleshy throat valve hangs low: slide under
+  wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
 };
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6 };
+const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, valve: 8, wreck: 4 };
 const SNOWBALL_SPEED = 6;
-const BOLT_STRIKE = 1.5;   // seconds before you reach it that the bolt lands
+const BOLT_STRIKE = 1.5;
+const ACID_STRIKE = 1.3;   // seconds before you reach it that the geyser bursts   // seconds before you reach it that the bolt lands
 
 const BARREL_SPEED = 7;
 const CRANE = { pivotY: 5.2, reach: 3.5, amp: 0.56, w: 2.6 };
@@ -149,6 +153,43 @@ function boltMeshes() {
   g.userData = { strip, bolt, scorch };
   return g;
 }
+
+// Inside the kraken. A throat valve: a fleshy lobe that hangs over one lane, teeth along its edge.
+// A wreck: the back half of a swallowed ship lying across two lanes, ribs bare, slime on it.
+function gutGeometry(type) {
+  const p = [];
+  if (type === 'valve') {
+    p.push(blob(1.15, 1.2, 0.45, '#8e2238', 0, 2.55, 0, 0, 0, 0, 14), blob(0.95, 0.7, 0.5, '#b03850', 0, 1.75, 0.05, 0, 0, 0, 12));
+    for (let i = 0; i < 6; i++) p.push(cone(0.11, 0.3, '#f4ecd8', -0.75 + i * 0.3, 1.12, 0.22, 6, Math.PI));
+    for (const x of [-1.05, 1.05]) p.push(tube([[x, 4.2, 0], [x * 1.05, 3.1, 0.1], [x * 0.95, 1.9, 0.05]], [0.18, 0.22, 0.12], '#6e1426', { radial: 6, steps: 6 }));
+  } else {
+    // Centred on the middle of its two lanes, bow toward +X: the hull lies on its side, open on top.
+    const H = '#5a4a3a', R = '#8a5a3a', S = '#7ad65a';
+    const h = hull(4.4, 2.2, 1.6, H, 0, 0, 0, { bow: 0.7 });
+    h.rotateY(-Math.PI / 2).rotateX(0.35).translate(0, 1.6, 0);
+    p.push(h);
+    for (let i = 0; i < 5; i++) { const x = -1.6 + i * 0.8; p.push(tube([[x, 0.1, -1.0], [x, 2.4, -0.7], [x, 2.6, 0.3], [x, 1.9, 0.9]], [0.1, 0.09, 0.08, 0.06], R, { radial: 5, steps: 8 })); }
+    for (let i = 0; i < 6; i++) p.push(blob(0.35 + (i % 3) * 0.15, 0.12, 0.3, S, -1.8 + i * 0.75, 0.08 + (i % 2) * 1.4, 0.5 - (i % 3) * 0.5, 0, i, 0, 8));
+  }
+  return merged(p);
+}
+// Acid geyser: a green glowing strip on the deck, then a bubbling column bursts out of it.
+function acidMeshes() {
+  const g = new THREE.Group();
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.04, 5, 1, 1, 4),
+    new THREE.MeshBasicMaterial({ color: '#7dff5a', transparent: true, opacity: 0.45, depthWrite: false }));
+  strip.position.set(0, 0.05, 1.0);
+  const jet = new THREE.Mesh(merged([
+    paintAcid(new THREE.CylinderGeometry(0.45, 0.75, 5, 12, 4, true).translate(0, 2.5, 0)),
+    paintAcid(new THREE.SphereGeometry(0.75, 12, 8).scale(1, 0.7, 1).translate(0, 5, 0)),
+  ]), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.2, 0.5), transparent: true, opacity: 0.8, depthWrite: false }));
+  const pool = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.03, 16), new THREE.MeshBasicMaterial({ color: '#3a8a1a' }));
+  pool.position.y = 0.04;
+  g.add(strip, jet, pool);
+  g.userData = { strip, bolt: jet, scorch: pool };
+  return g;
+}
+function paintAcid(g) { g.deleteAttribute('uv'); return g; }
 
 function craneMeshes() {
   const frame = merged([
@@ -368,6 +409,10 @@ export class Spawner {
         mesh = boltMeshes();
       } else if (type === 'tentacle') {
         mesh = tentacleMeshes();
+      } else if (type === 'acid') {
+        mesh = acidMeshes();
+      } else if (type === 'valve' || type === 'wreck') {
+        mesh = new THREE.Mesh(gutGeometry(type), vcMaterial);
       } else if (type === 'tsunami') {
         // The wave, the holes it leaves in up to two lanes, and the same lane warnings as the ship.
         mesh = new THREE.Group();
@@ -454,6 +499,7 @@ export class Spawner {
     const special = d - this.lastSpecial > 70;
     const r = R();
     const w = this.weatherAt(d), wr = R();
+    if (this.zone(d) === 'gut') return this._gutRow(z, d);
     if (this.zone(d) === 'dive') {
       // The dive: the kraken's arms, one after another, until it lets go (calm). Then only coins.
       if (this.calm) { this._coinLine([1, 0, 1, 2][this.carve++ % 4], z, 7); return 0; }
@@ -625,6 +671,36 @@ export class Spawner {
     this._coinLine(side < 0 ? 2 : 0, z - 8, 6);
     this.lastSpecial = d;
     return 16;
+  }
+
+  // Inside the kraken: geysers, throat valves and wrecks, and more coins than anywhere else
+  // (everything it ever swallowed). One lane is always open.
+  _gutRow(z, d) {
+    const r = R();
+    const treasure = (lanes, zz, n = 7) => lanes.forEach((l) => this._coinLine(l, zz, n));
+    if (r < 0.32) {
+      const lane = pick([0, 1, 2]);
+      const o = this._obstacle('acid', lane, z - 8);
+      Object.assign(o, { live: false, struck: false });
+      const u = o.mesh.userData;
+      u.strip.visible = true; u.bolt.visible = false; u.scorch.visible = false;
+      treasure([0, 1, 2].filter((l) => l !== lane), z - 8, 6);
+      return 14;
+    }
+    if (r < 0.66) {
+      const lanes = shuffle([0, 1, 2]).slice(0, R() < 0.5 ? 2 : 1);
+      lanes.forEach((l) => this._obstacle('valve', l, z));
+      for (let k = -2; k <= 2; k++) this._coin(LANES[lanes[0]], 0.55, z + k * 1.8);      // a low line under one valve
+      treasure([0, 1, 2].filter((l) => !lanes.includes(l)), z);
+      return 4;
+    }
+    const left = R() < 0.5;                     // the wreck covers lanes 0-1 or 1-2
+    const o = this._obstacle('wreck', left ? 0 : 1, z);
+    o.cx = (LANES[left ? 0 : 1] + LANES[left ? 1 : 2]) / 2;
+    o.mesh.position.x = o.cx;
+    o.mesh.rotation.y = left ? 0 : Math.PI;
+    treasure([left ? 2 : 0], z, 9);
+    return 8;
   }
 
   _boltRow(z, d) {
@@ -815,21 +891,24 @@ export class Spawner {
           on.tentacle?.(o);
         }
       }
-    } else if (o.type === 'bolt') {
-      const u = o.mesh.userData;
+    } else if (o.type === 'bolt' || o.type === 'acid') {
+      const u = o.mesh.userData, acid = o.type === 'acid';
       const ttr = (pz - o.z) / Math.max(speed, 1);
+      if (acid && o.struck) { u.bolt.scale.set(1 + Math.sin(t * 30) * 0.08, Math.min(1, (t - o.strikeT) * 6), 1 + Math.cos(t * 27) * 0.08); }
       if (!o.struck) {
         u.strip.material.opacity = 0.3 + 0.3 * (Math.sin(t * 12) > 0 ? 1 : 0);
-        if (ttr <= BOLT_STRIKE) {
+        if (ttr <= (acid ? ACID_STRIKE : BOLT_STRIKE)) {
           o.struck = true; o.live = true; o.strikeT = t;
           u.bolt.visible = true; u.scorch.visible = true;
-          this.particles?.burst(o.cx, 0.4, o.z, 18, '#fff3a0', { speed: 6, up: 7, size: 0.12, life: 0.6 });
-          on.bolt?.(o);
+          this.particles?.burst(o.cx, 0.4, o.z, 18, acid ? '#9dff6a' : '#fff3a0', { speed: 6, up: acid ? 11 : 7, size: 0.12, life: 0.6 });
+          if (acid) on.acid?.(o); else on.bolt?.(o);
         }
       } else {
-        u.bolt.visible = t - o.strikeT < 0.35 || Math.sin((t - o.strikeT) * 40) > -0.3;
+        u.bolt.visible = acid || t - o.strikeT < 0.35 || Math.sin((t - o.strikeT) * 40) > -0.3;
         u.strip.material.opacity = 0.6;
       }
+    } else if (o.type === 'valve') {
+      o.mesh.scale.set(1 + Math.sin(t * 3.1 + o.z) * 0.04, 1 + Math.sin(t * 2.3 + o.z) * 0.06, 1);      // it breathes
     } else if (o.type === 'tsunami') {
       const ttr = (pz - o.z) / Math.max(speed, 1), w = o.wave;
       if (o.state === 'wait' && ttr <= TSUNAMI.warn) { o.state = 'warn'; on.tsunamiWarn?.(o); }

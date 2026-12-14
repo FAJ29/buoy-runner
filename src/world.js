@@ -17,9 +17,10 @@ const DECKS = {
   wood: { deck: '#c99258', seam: '#8e5e33', seamGap: 1.5, lane: '#f4f4ee', rail: '#ff6a00', post: '#f4f4ee', drumA: '#ff6a00', drumB: '#f4f4ee' },
   quay: { deck: '#a3abb4', seam: '#6f7780', seamGap: 3, lane: '#ffd23a', rail: '#ffc928', post: '#2a2e36', drumA: '#7d858e', drumB: '#7d858e' },
   steel: { deck: '#66717c', seam: '#47515b', seamGap: 0.75, lane: '#f4f4ee', rail: '#d83a2e', post: '#ffc928', drumA: '#3d454e', drumB: '#ffc928' },
+  bone: { deck: '#e6d8bf', seam: '#a8957a', seamGap: 1.2, lane: '#ff5a7a', rail: '#7a1e34', post: '#efe4cf', drumA: '#c98a8a', drumB: '#a86a6e' },   // inside the kraken
   ice: { deck: '#e2f2fa', seam: '#a5d6ee', seamGap: 2.25, lane: '#5aa9d6', rail: '#3b7fb8', post: '#ffffff', drumA: '#ffffff', drumB: '#cfe9f6' },
 };
-export const DECK_FOR = { harbour: 'quay', oil: 'steel', ice: 'ice' };
+export const DECK_FOR = { harbour: 'quay', oil: 'steel', ice: 'ice', gut: 'bone' };
 
 function tileGeometry(style = 'wood') {
   const c = DECKS[style];

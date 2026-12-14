@@ -18,7 +18,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
-import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow } from './ride.js';
+import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow, GUT, gutAt, gutIn, gutUnder, gutStart, Gut } from './ride.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -194,6 +194,7 @@ const scenery = new Scenery(scene, spray, water, (big) => {
 const ride = new WaveRide(scene, scenery.waveGeo, scenery.waveMat);
 const jet = new JetSki(scene);
 const kraken = new Kraken(scene);
+const gut = new Gut(scene);          // inside the kraken: from the second dive on it swallows you
 // Rival gates: where the top run, the run just above yours and your own best ended (from the leaderboard).
 const rivals = new Rivals(scene);
 const flowFx = new Flow(scene);        // wind streaks on the walkway, current streaks under the sea
@@ -337,7 +338,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0 } });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -572,10 +573,12 @@ function diveEvents(dt) {
     toast(touch ? '🐙 The kraken! Tap its arms to send them back' : '🐙 The kraken! Click its arms to send them back', 3);
   } else if (k < 0 && g.diveK >= 0) {
     g.diveK = -1;
+    const beaten = spawner.calm;
+    spawner.calm = false;
+    if (gutAt(g.distance) >= 0) return;                  // no surface here: the kraken swallows you (gutEvents)
     g.lens = 1; g.heavyT = 1.5;
     later(1, () => audio.splash(true));
-    if (!spawner.calm) { g.coins += DIVE.through; toast(`Back in the air! +${DIVE.through} coins`, 2.4); }
-    spawner.calm = false;
+    if (!beaten) { g.coins += DIVE.through; toast(`Back in the air! +${DIVE.through} coins`, 2.4); }
   }
   if (g.diveK >= 0 && (g.diveT -= dt) <= 0) {
     g.diveT = 0.22;
@@ -590,10 +593,28 @@ function krakenHit() {
   g.coins += DIVE.reward; g.bosses++; g.tally.krakens++;
   g.score += 800 * mult();
   spawner.clearNear(player.z, 120);
-  toast(`The kraken lets go! +${DIVE.reward} coins`, 2.8);
+  toast(g.diveK >= GUT.from ? `Hit! +${DIVE.reward} coins. Hold on, it opens its mouth…` : `The kraken lets go! +${DIVE.reward} coins`, 2.8);
   audio.shipHit(); audio.newBest();
   g.shake = Math.max(g.shake, 0.5);
   buzz([40, 40, 80]);
+}
+
+// Inside the kraken: acid, snapping valves and swallowed wrecks on a bone bridge, then it spits you out.
+function gutEvents() {
+  const k = g.mode === 'tutorial' ? -1 : gutAt(g.distance);
+  if (k >= 0 && g.gutK !== k) {
+    g.gutK = k;
+    g.heavyT = 1.5; g.shake = Math.max(g.shake, 0.5);
+    later(1, () => audio.shipHit());
+    buzz([30, 40, 60]);
+  } else if (k < 0 && g.gutK >= 0) {
+    g.gutK = -1;
+    g.coins += GUT.reward; g.tally.guts++;
+    g.lens = 1; g.heavyT = 1.5; g.shake = Math.max(g.shake, 0.4);
+    later(1, () => audio.splash(true));
+    buzz([40, 30, 40]);
+    toast(`Spat out! +${GUT.reward} coins`, 2.6);
+  }
 }
 
 function gameOver() {
@@ -618,7 +639,7 @@ function gameOver() {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
       storms: g.storms, snows: g.snows, bosses: g.bosses, diff: g.runDiffKey || g.diffKey,
-      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, swings: g.tally.swings, zaps: g.tally.zaps };
+      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, guts: g.tally.guts, swings: g.tally.swings, zaps: g.tally.zaps };
     runLog.add(run);
     const fresh = trophies.check(stats.record(run), run);
     for (const t of fresh) lines.push(`${t.icon} Trophy: ${t.name} +${t.reward}`);
@@ -873,7 +894,7 @@ $('trophyBtn').onclick = () => {
   const rows = [['Runs', s.runs], ['Total distance', (s.dist / 1000).toFixed(1) + ' km'], ['Longest run', s.bestDist + ' m'],
     ['Coins collected', s.coins], ['Most coins in a run', s.bestCoins], ['Best coin streak', s.bestStreak], ['Best flow', '×' + s.bestFlow],
     ['Close calls', s.near], ['Obstacles smashed', s.smashes], ['Power-ups', s.powers], ['Jumps', s.jumps], ['Slides', s.slides],
-    ['Life ring saves', s.lifeSaves], ['Revives bought', s.revives], ['Wave rides', s.rides], ['Jet ski ramps', s.ramps], ['Krakens beaten', s.krakens],
+    ['Life ring saves', s.lifeSaves], ['Revives bought', s.revives], ['Wave rides', s.rides], ['Jet ski ramps', s.ramps], ['Krakens beaten', s.krakens], ['Kraken escapes', s.guts],
     ['Rope swings', s.swings], ['Orbs zapped', s.zaps], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
   const dl = $('statList');
   dl.innerHTML = '';
@@ -1021,6 +1042,11 @@ const events = {
     g.heavyT = 1.2;
     buzz(30);
     spray.burst(o.side * 3.8, -0.2, o.z, 22, '#bfe6f7', { speed: 5, up: 9, size: 0.22, life: 0.9, spread: 2 });
+  },
+  acid(o) {
+    later(1, () => audio.splash(false));
+    g.shake = Math.max(g.shake, 0.25);
+    buzz(20);
   },
   bolt(o) {
     audio.thunder();
@@ -1448,6 +1474,7 @@ function update(rawDt) {
     currents(dt);
     jetEvents(dt);
     diveEvents(dt);
+    gutEvents();
     const gate = rivals.update(player.z);
     if (gate) { toast(gate.me ? '⭐ Past your own best distance!' : `🏁 You passed ${gate.name} (#${gate.rank})!`, 2.4); audio.newBest(); addFlow(); }
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
@@ -1491,7 +1518,8 @@ function update(rawDt) {
       if (g.distance >= g.nextMilestone) {
         toast(`${g.nextMilestone} m!`, 1.4);
         audio.milestone();
-        if (!settings.reduceMotion && !boss.active && !(g.rideA > 0) && !(g.diveA > 0)) g.swoopPending = g.real + 2.5;
+        if (g.diveA > 0 || g.gutA > 0) { /* no whale under the sea or inside the kraken */ }
+        else if (!settings.reduceMotion && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
         else { scenery.breach('side', player.z, g.speed); audio.whale(); }
         g.nextMilestone += MILESTONE_EVERY;
       }
@@ -1556,10 +1584,19 @@ function update(rawDt) {
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
   atmosphere.aurora += ((g.zone === 'ice' || g.zone === 'deep' ? 1 : 0.6) - atmosphere.aurora) * Math.min(1, rawDt * 0.5);
-  g.diveA = g.mode === 'tutorial' || IDLE_STATES.has(g.state) || g.state === 'loading' ? 0 : diveUnder(g.distance);
-  atmosphere.under = g.diveA;
-  water.mesh.position.y = WATER_Y + 9 * g.diveA;          // the surface closes over the walkway
+  const routed = !(g.mode === 'tutorial' || IDLE_STATES.has(g.state) || g.state === 'loading');
+  g.diveA = routed ? diveUnder(g.distance) : 0;
+  g.gutA = routed ? gutIn(g.distance) : 0;
+  const gutU = routed ? gutUnder(g.distance) : 0;
+  atmosphere.under = Math.max(g.diveA, gutU * (1 - g.gutA));
+  atmosphere.gut = g.gutA;
+  water.mesh.position.y = WATER_Y + 9 * Math.max(g.diveA, gutU);     // the surface closes over the walkway
+  water.mesh.visible = g.gutA < 0.97;                                 // inside the kraken there is no sea above
   kraken.update(g.diveA, spawner.calm, player, g.real, rawDt);
+  // The mouth stands across the route at the end of every swallowing dive.
+  const dk = routed ? diveAt(g.distance) : -1, gk = routed ? gutAt(g.distance) : -1;
+  const mk = gk >= 0 ? gk : dk >= GUT.from ? dk : -1;
+  gut.update(g.gutA, player.z, mk >= 0 ? -gutStart(mk) : null, g.real);
   // Wind or current you can see: it builds while the side warning shows and dies away after the shove.
   const flowOn = g.state === 'playing' || g.state === 'dying' ? (g.curK >= 1000 || g.diveA > 0.5 ? 2 : g.curK >= 0 ? 1 : 0) : 0;
   if (g.curWarn > 0) { g.flowDir = g.curDir || g.flowDir; g.gust = Math.min(1, (g.gust || 0) + rawDt * 2.5); } else g.gust = Math.max(0, (g.gust || 0) - rawDt * 1.1);

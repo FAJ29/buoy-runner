@@ -12,6 +12,7 @@ export function rideAt(d, pad = 0) {
   const u = d - RIDE.first + pad;
   if (u < 0) return -1;
   const k = Math.floor(u / RIDE.every);
+  if (gutAt(RIDE.first + k * RIDE.every) >= 0) return -1;      // inside the kraken there is no wave to ride
   return u - k * RIDE.every < RIDE.length + 2 * pad ? k : -1;
 }
 // 0..1: how far the wave has risen at distance d. It swells in and sinks away over RIDE.ramp metres.
@@ -19,7 +20,7 @@ export function rideLift(d) {
   const u = d - RIDE.first;
   if (u < 0) return 0;
   const x = u % RIDE.every;
-  if (x >= RIDE.length) return 0;
+  if (x >= RIDE.length || gutAt(d - x) >= 0) return 0;
   const a = Math.min(1, x / RIDE.ramp, (RIDE.length - x) / RIDE.ramp);
   return a * a * (3 - 2 * a);
 }
@@ -41,6 +42,7 @@ export function jetAt(d) {
   const u = d - JET.first;
   if (u < 0) return -1;
   const k = Math.floor(u / JET.every);
+  if (gutAt(JET.first + k * JET.every) >= 0) return -1;        // no jet ski inside the kraken
   return u - k * JET.every < JET.length ? k : -1;
 }
 
@@ -84,7 +86,31 @@ export function diveUnder(d) {
   if (u < 0) return 0;
   const x = u % DIVE.every;
   if (x >= DIVE.length) return 0;
-  const a = Math.min(1, x / DIVE.ramp, (DIVE.length - x) / DIVE.ramp);
+  // From the second dive on the kraken swallows you at the end, so you never come back up here.
+  const swallow = Math.floor(u / DIVE.every) >= GUT.from;
+  const a = Math.min(1, x / DIVE.ramp, swallow ? 1 : (DIVE.length - x) / DIVE.ramp);
+  return a * a * (3 - 2 * a);
+}
+
+// Inside the kraken. From the second dive (4350 m) on, the dive ends in its mouth: a flesh tunnel with
+// a bone bridge for GUT.length metres, then it spits you out to the surface. It takes the slots of the
+// jet ski and the wave ride of that lap (those are not on the route there).
+export const GUT = { from: 1, length: 560, ramp: 24, reward: 120, mouth: 70 };
+export function gutAt(d) {
+  const u = d - DIVE.first - DIVE.length;
+  if (u < 0) return -1;
+  const k = Math.floor(u / DIVE.every);
+  if (k < GUT.from) return -1;
+  return u - k * DIVE.every < GUT.length ? k : -1;
+}
+// Where the k-th gut starts, in metres.
+export const gutStart = (k) => DIVE.first + DIVE.length + k * DIVE.every;
+// 0..1: how far inside. It closes in fast at the mouth and opens over GUT.ramp metres at the end.
+export function gutIn(d) {
+  const k = gutAt(d);
+  if (k < 0) return 0;
+  const x = d - gutStart(k);
+  const a = Math.min(1, x / 6, (GUT.length - x) / GUT.ramp);
   return a * a * (3 - 2 * a);
 }
 
@@ -272,4 +298,104 @@ export class Flow {
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor.needsUpdate = true;
   }
+}
+
+// 0..1 under the sea while inside the kraken: 1 from the mouth on, back to 0 as it spits you out.
+export function gutUnder(d) {
+  const k = gutAt(d);
+  if (k < 0) return 0;
+  const a = Math.min(1, (GUT.length - (d - gutStart(k))) / GUT.ramp);
+  return a * a * (3 - 2 * a);
+}
+
+// The inside of the kraken: a flesh tunnel around the walkway with rib arches and glowing spots, and
+// the ring of teeth at the mouth. Built once at load; it follows the bot in 6 m steps, so the pattern
+// stays put in the world while you run through it.
+const STEP = 6;
+export class Gut {
+  constructor(scene) {
+    const len = 144, rad = 10.5;
+    const g = new THREE.CylinderGeometry(rad, rad, len, 22, 24, true).rotateX(Math.PI / 2);
+    // Flesh: dark red folds with lighter ridges and veins. Every pattern repeats every STEP metres along z.
+    const p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
+    const A = new THREE.Color('#5a0f22'), B = new THREE.Color('#b8344d'), V = new THREE.Color('#2a0410');
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(y, x);
+      const fold = 0.5 + 0.5 * Math.sin((z * Math.PI * 2) / STEP + Math.sin(a * 3) * 0.8);
+      const vein = Math.abs(Math.sin(a * 7 + Math.sin((z * Math.PI * 2) / (STEP * 2)) * 1.5));
+      c.copy(A).lerp(B, fold * 0.8);
+      if (vein < 0.12) c.lerp(V, 0.7);
+      col.set([c.r, c.g, c.b], i * 3);
+      // Lumpy walls: push the surface in and out a little.
+      const k = 1 + 0.06 * Math.sin(a * 5 + (z * Math.PI * 2) / STEP) + 0.04 * Math.sin(a * 11);
+      p.setXYZ(i, x * k, y * k, z);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute('uv');
+    g.computeVertexNormals();
+    this.tunnel = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.BackSide }));
+    this.tunnel.frustumCulled = false;
+    this.tunnelLen = len;
+
+    // Ribs: pale arches over the bridge, every 2 steps.
+    const rib = tube(Array.from({ length: 9 }, (_, i) => { const a = -0.35 + (i / 8) * (Math.PI + 0.7); return [Math.cos(a) * 9.6, Math.sin(a) * 9.6, 0]; }),
+      [0.3, 0.55, 0.6, 0.55, 0.5, 0.55, 0.6, 0.55, 0.3], '#e8d2c0', { radial: 7, steps: 16, side: [0, 0, 1] });
+    this.ribs = new THREE.InstancedMesh(rib, vcMaterial, 13);
+    this.ribs.frustumCulled = false;
+    // Glowing spots on the walls.
+    this.spots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 2.2, 1.9) }), 48);
+    this.spots.frustumCulled = false;
+    // The mouth: a dark lip with a ring of teeth, standing across the route where the tunnel begins.
+    const teeth = [new THREE.TorusGeometry(10.2, 1.4, 10, 36)];
+    paintAll(teeth, '#3a0a1c');
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2, r = 9.4, t = new THREE.ConeGeometry(0.55, 2.4 + (i % 3) * 0.6, 8);
+      t.translate(0, -1.2, 0).rotateZ(a + Math.PI / 2).translate(Math.cos(a) * r, Math.sin(a) * r, 0);
+      teeth.push(paintAll([t], '#f4ecd8')[0]);
+    }
+    this.mouth = new THREE.Mesh(merged(teeth), vcMaterial);
+    this.mouth.frustumCulled = false;
+    this.root = new THREE.Group();
+    this.root.add(this.tunnel, this.ribs, this.spots);
+    this.root.visible = false;
+    this.mouth.visible = false;
+    scene.add(this.root, this.mouth);
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
+  }
+
+  // a: 0..1 inside. mouthZ: world z of the next mouth, or null. Walls follow the bot in STEP-metre steps.
+  update(a, playerZ, mouthZ, t) {
+    this.mouth.visible = mouthZ !== null && Math.abs(mouthZ - playerZ) < 160;
+    if (this.mouth.visible) { this.mouth.position.set(0, 1.5, mouthZ); this.mouth.rotation.z = Math.sin(t * 0.7) * 0.05; }
+    this.root.visible = a > 0.01;
+    if (!this.root.visible) return;
+    const base = Math.floor(playerZ / STEP) * STEP;
+    // The tunnel opens wider as it lets you go, so the light at the end grows.
+    const open = 1 + (1 - a) * 1.8;
+    this.tunnel.position.set(0, 2.2, base + 30 - this.tunnelLen / 2);
+    this.tunnel.scale.set(open, open, 1);
+    for (let i = 0; i < 13; i++) {
+      const z = base + 12 - i * STEP * 2;
+      this._v.set(0, 2.2, z); this._q.identity(); this._s.setScalar(open);
+      this.ribs.setMatrixAt(i, this._m.compose(this._v, this._q, this._s));
+    }
+    this.ribs.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < 48; i++) {
+      const seg = Math.floor(base / STEP) - Math.floor(i / 2), h = Math.sin(seg * 12.9898 + (i % 2) * 78.233) * 43758.5453, f = h - Math.floor(h);
+      const ang = -0.2 + f * (Math.PI + 0.4), r = 9.7 * open, pulse = 1 + 0.25 * Math.sin(t * 2.4 + seg);
+      this._v.set(Math.cos(ang) * r, 2.2 + Math.sin(ang) * r, seg * STEP + (i % 2) * 3);
+      this._s.setScalar(pulse * (0.6 + f * 0.8));
+      this.spots.setMatrixAt(i, this._m.compose(this._v, this._q.identity(), this._s));
+    }
+    this.spots.instanceMatrix.needsUpdate = true;
+  }
+}
+function paintAll(gs, color) {
+  const c = new THREE.Color(color);
+  for (const g of gs) {
+    const n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  return gs;
 }

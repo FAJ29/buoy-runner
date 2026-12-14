@@ -210,7 +210,7 @@ export const daily = {
 // ---------- lifetime stats ----------
 const STAT_ZERO = { bosses: 0, runs: 0, dist: 0, coins: 0, secs: 0, near: 0, smashes: 0, powers: 0, jumps: 0, slides: 0, lifeSaves: 0,
   bestDist: 0, bestCoins: 0, bestFlow: 1, bestStreak: 0, bestNear: 0, nightDist: 0, storms: 0, snows: 0, dailyDays: 0, lastDaily: '',
-  revives: 0, ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0 };
+  revives: 0, ramps: 0, rides: 0, krakens: 0, guts: 0, swings: 0, zaps: 0 };
 // The last runs, newest last, for the chart on the numbers page. Twelve are kept.
 export const history = {
   get() { const h = read(P + 'runs', []); return Array.isArray(h) ? h : []; },
@@ -226,7 +226,7 @@ export const stats = {
   record(run) {
     const s = this.get();
     s.runs++;
-    for (const k of ['dist', 'coins', 'secs', 'near', 'smashes', 'powers', 'jumps', 'slides', 'lifeSaves', 'nightDist', 'storms', 'snows', 'bosses', 'revives', 'ramps', 'rides', 'krakens', 'swings', 'zaps']) s[k] += Math.max(0, Math.floor(run[k] || 0));
+    for (const k of ['dist', 'coins', 'secs', 'near', 'smashes', 'powers', 'jumps', 'slides', 'lifeSaves', 'nightDist', 'storms', 'snows', 'bosses', 'revives', 'ramps', 'rides', 'krakens', 'guts', 'swings', 'zaps']) s[k] += Math.max(0, Math.floor(run[k] || 0));
     s.bestDist = Math.max(s.bestDist, Math.floor(run.dist));
     s.bestCoins = Math.max(s.bestCoins, run.coins);
     s.bestFlow = Math.max(s.bestFlow, run.flow);
@@ -257,6 +257,7 @@ export const TROPHIES = [
   { id: 'life', icon: '🛟', name: 'Second wind', text: 'Get saved by a life ring', reward: 40, test: (s, r) => r.lifeSaves >= 1 },
   { id: 'boss', icon: '🚁', name: 'Drone down', text: 'Outlast the rogue drone', reward: 100, test: (s, r) => r.bosses >= 1 },
   { id: 'boss5', icon: '🛡', name: 'Air defence', text: 'Outlast 5 rogue drones in total', reward: 200, test: (s) => s.bosses >= 5 },
+  { id: 'gut', icon: '🐙', name: 'Swallowed whole', text: 'Get through the kraken and out again', reward: 150, test: (s, r) => r.guts >= 1 },
   { id: 'hard1000', icon: '🦾', name: 'Hard as nails', text: 'Run 4000 m in one run', reward: 150, test: (s, r) => r.dist >= 4000 },
   { id: 'daily3', icon: '📅', name: 'Regular', text: 'Play on 3 different days', reward: 100, test: (s) => s.dailyDays >= 3 },
   { id: 'runs50', icon: '🎽', name: 'Commuter', text: 'Play 50 runs', reward: 100, test: (s) => s.runs >= 50 },

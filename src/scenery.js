@@ -2,7 +2,7 @@
 // of dolphins and the whale that breaches at each milestone. All of it is for show: nothing here can be hit, and
 // none of it uses the course's seeded random numbers, so challenge courses stay the same.
 import * as THREE from 'three';
-import { diveAt } from './ride.js';
+import { diveAt, gutAt } from './ride.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { blob, dome, tube, rock, rbox, hull, sheet, strut, box, cyl, cone, merged, vcMaterial } from './geo.js';
 import { WATER_Y, WAVES, seaUniforms, seaMaterial } from './water.js';
@@ -16,13 +16,14 @@ const ROUTE = [['coast', 200], ['solar', 500], ['sea', 100], ['wind', 550], ['se
 const FAR = [['ice', 450], ['sea', 100], ['deep', 700], ['sea', 100]];
 const ROUTE_LEN = ROUTE.reduce((s, b) => s + b[1], 0), FAR_LEN = FAR.reduce((s, b) => s + b[1], 0);
 export function zoneAt(d) {
+  if (gutAt(d) >= 0) return 'gut';
   if (diveAt(d) >= 0) return 'dive';
   let u = Math.max(0, d), list = ROUTE;
   if (u >= ROUTE_LEN) { u = (u - ROUTE_LEN) % FAR_LEN; list = FAR; }
   for (const [name, len] of list) { if (u < len) return name; u -= len; }
   return 'sea';
 }
-export const ZONE_TEXT = { solar: '☀ Floating solar farm', wind: '🌬 Offshore wind park', harbour: '⚓ Shipping lane', oil: '🛢 Oil field', ice: '🧊 Ice field', deep: '🐙 The deep', dive: '🌀 Whirlpool! Going under…' };
+export const ZONE_TEXT = { solar: '☀ Floating solar farm', wind: '🌬 Offshore wind park', harbour: '⚓ Shipping lane', oil: '🛢 Oil field', ice: '🧊 Ice field', deep: '🐙 The deep', dive: '🌀 Whirlpool! Going under…', gut: '🐙 Swallowed! Dodge the acid and the snapping valves' };
 
 // What stands beside the walkway. The route is cut into beats of BEAT metres and each beat holds one
 // piece or nothing ('open' is empty water). ODDS gives each zone's mix in percent. The pieces are
@@ -40,6 +41,7 @@ export const ODDS = {
   ice:     { icebergs: 38, open: 30, floes: 26, sailboat: 6 },
   deep:    { kraken: 19, open: 36, serpent: 15, ghost: 15, jelly: 15 },
   dive:    { jelly: 34, open: 30, ghost: 18, kraken: 18 },      // under the sea: wrecks, jellyfish, arms
+  gut:     { open: 100 },                                       // inside the kraken: its own walls, nothing outside
 };
 const pickHash = (k) => { let x = Math.imul(k ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
 const plan = ['open'];
