@@ -834,6 +834,7 @@ export class Spawner {
           ? (h.y0 <= 0.05 && pb.minY - h.y1 < 0.45 && pb.minY > h.y1 - 0.01)
           : lateral < 0.4;
         if (tight && o.type !== 'crane') on.near(o, Math.sign(o.cx - player.x) || 1);
+        else if (!sameLane && lateral < 2.6) on.pass?.(o, o.cx - player.x);     // heard rushing past in its lane
       }
     }
 

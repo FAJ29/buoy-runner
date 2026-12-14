@@ -12,7 +12,21 @@ const MENU_CHORDS = [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 
 const MENU_ARP = [0, 2, 3, 1, 2, 3, 2, 1];
 const MENU_MELODY = [76, null, 79, null, 76, 74, 72, null, 72, null, 76, null, 74, null, 69, null,
   69, null, 72, null, 74, 72, 69, null, 67, null, 71, 74, 79, null, 74, null];
-const FADE = 1.2;   // seconds for the crossfade between the menu and run tracks
+const FADE = 1.2;
+
+// Ambience per zone: the filter on the looping noise (type, frequency, Q), its level, a soft hum.
+const AMB = {
+  open:    { type: 'lowpass', f: 520, q: 0.5, v: 0.10, swell: 1, rate: 0.6 },
+  coast:   { type: 'lowpass', f: 700, q: 0.5, v: 0.12, swell: 1, rate: 0.8 },
+  solar:   { type: 'lowpass', f: 560, q: 0.5, v: 0.09, swell: 1, rate: 0.5 },
+  wind:    { type: 'bandpass', f: 800, q: 0.6, v: 0.13, swell: 1, rate: 1.3 },
+  harbour: { type: 'lowpass', f: 420, q: 0.5, v: 0.08, swell: 1, rate: 0.6, hum: 98, humV: 0.03 },
+  oil:     { type: 'lowpass', f: 340, q: 0.6, v: 0.08, swell: 1, rate: 0.5, hum: 73, humV: 0.05 },
+  ice:     { type: 'bandpass', f: 2300, q: 1.8, v: 0.06, swell: 1, rate: 1.7 },
+  deep:    { type: 'lowpass', f: 260, q: 0.7, v: 0.12, swell: 1, rate: 0.35, hum: 110, humV: 0.02 },
+  under:   { type: 'lowpass', f: 330, q: 0.8, v: 0.16, swell: 1, rate: 0.3, hum: 82, humV: 0.03 },
+  gut:     { type: 'lowpass', f: 210, q: 1.0, v: 0.14, swell: 1, rate: 1.2, hum: 65, humV: 0.04 },
+};   // seconds for the crossfade between the menu and run tracks
 
 export class GameAudio {
   constructor(settings) {
@@ -35,7 +49,11 @@ export class GameAudio {
       const comp = ctx.createDynamicsCompressor();
       this.musicBus.connect(this.master);
       this.sfxBus.connect(this.master);
-      this.master.connect(comp).connect(ctx.destination);
+      // Everything passes one low-pass "ear": open on the surface, closed down under the sea.
+      this.ear = ctx.createBiquadFilter();
+      this.ear.type = 'lowpass'; this.ear.frequency.value = 20000; this.ear.Q.value = 0.7;
+      this.master.connect(this.ear).connect(comp).connect(ctx.destination);
+      this.canPan = typeof ctx.createStereoPanner === 'function';
       const len = ctx.sampleRate;
       this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = this.noise.getChannelData(0);
@@ -46,6 +64,7 @@ export class GameAudio {
       src.buffer = ctx.createBuffer(1, 1, 22050);
       src.connect(ctx.destination);
       src.start(0);
+      this._buildAmbience();
       this.tracks = {};
       for (const name of ['menu', 'run']) {
         const bus = ctx.createGain();
@@ -74,7 +93,16 @@ export class GameAudio {
   }
 
   // ---------- building blocks ----------
-  _tone(freq, dur, { type = 'square', vol = 0.2, to = null, at = 0, attack = 0.005, bus = this.sfxBus } = {}) {
+  // pan: -1 left .. 1 right, so a sound comes from the lane it happens in.
+  _out(bus, pan) {
+    if (!pan || !this.canPan) return bus;
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+    p.connect(bus);
+    return p;
+  }
+
+  _tone(freq, dur, { type = 'square', vol = 0.2, to = null, at = 0, attack = 0.005, bus = this.sfxBus, pan = 0 } = {}) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime + at;
@@ -86,12 +114,12 @@ export class GameAudio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(bus);
+    o.connect(g).connect(this._out(bus, pan));
     o.start(t);
     o.stop(t + dur + 0.02);
   }
 
-  _noise(dur, { vol = 0.3, freq = 1200, to = null, q = 1, type = 'bandpass', at = 0, bus = this.sfxBus } = {}) {
+  _noise(dur, { vol = 0.3, freq = 1200, to = null, q = 1, type = 'bandpass', at = 0, bus = this.sfxBus, pan = 0 } = {}) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime + at;
@@ -105,7 +133,7 @@ export class GameAudio {
     const g = ctx.createGain();
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f).connect(g).connect(bus);
+    src.connect(f).connect(g).connect(this._out(bus, pan));
     src.start(t, Math.random() * 0.5);
     src.stop(t + dur + 0.02);
   }
@@ -145,8 +173,8 @@ export class GameAudio {
   }
 
   flow(level) { this._tone(NOTE(72 + level * 3), 0.1, { vol: 0.09, type: 'triangle' }); this._tone(NOTE(79 + level * 3), 0.16, { vol: 0.08, at: 0.07, type: 'triangle' }); }
-  splash(big) {
-    this._noise(big ? 1.1 : 0.25, { freq: big ? 1800 : 2600, to: 300, vol: big ? 0.32 : 0.07, q: 0.6 });
+  splash(big, pan = 0) {
+    this._noise(big ? 1.1 : 0.25, { freq: big ? 1800 : 2600, to: 300, vol: big ? 0.32 : 0.07, q: 0.6, pan });
     if (big) this._tone(70, 0.9, { to: 38, vol: 0.2, type: 'sine' });
   }
   whale() { this._tone(180, 1.4, { to: 420, vol: 0.1, type: 'sine' }); this._tone(420, 1.0, { to: 240, vol: 0.08, type: 'sine', at: 0.9 }); }
@@ -161,24 +189,94 @@ export class GameAudio {
       this._tone(NOTE(n), i === 6 ? 0.5 : 0.14, { type: 'square', vol: 0.1, at: i * 0.11 }));
   }
 
-  horn() {
-    this._tone(NOTE(43), 0.9, { type: 'sawtooth', vol: 0.12, attack: 0.05 });
-    this._tone(NOTE(46), 0.9, { type: 'sawtooth', vol: 0.09, attack: 0.05 });
-    this._tone(NOTE(43), 0.7, { type: 'sawtooth', vol: 0.12, attack: 0.05, at: 1.0 });
+  horn(pan = 0) {
+    this._tone(NOTE(43), 0.9, { type: 'sawtooth', vol: 0.12, attack: 0.05, pan });
+    this._tone(NOTE(46), 0.9, { type: 'sawtooth', vol: 0.09, attack: 0.05, pan });
+    this._tone(NOTE(43), 0.7, { type: 'sawtooth', vol: 0.12, attack: 0.05, at: 1.0, pan });
   }
 
-  shipHit() {
-    this._noise(0.9, { freq: 600, to: 60, vol: 0.55, type: 'lowpass' });
-    this._noise(0.7, { freq: 3000, to: 500, vol: 0.25, q: 0.5, at: 0.05 });
+  shipHit(pan = 0) {
+    this._noise(0.9, { freq: 600, to: 60, vol: 0.55, type: 'lowpass', pan: pan * 0.5 });
+    this._noise(0.7, { freq: 3000, to: 500, vol: 0.25, q: 0.5, at: 0.05, pan });
   }
 
-  thunder() {
-    this._noise(0.25, { freq: 3500, to: 900, vol: 0.4, q: 0.5 });
+  thunder(pan = 0) {
+    this._noise(0.25, { freq: 3500, to: 900, vol: 0.4, q: 0.5, pan });
     this._noise(1.6, { freq: 400, to: 60, vol: 0.6, type: 'lowpass', at: 0.08 });
   }
 
   gulls() {
     [0, 0.18, 0.5].forEach((at, i) => this._tone(1400 - i * 150, 0.16, { type: 'sawtooth', to: 900, vol: 0.05, at }));
+  }
+
+  // An obstacle rushing past in the next lane.
+  pass(pan, big) { this._noise(big ? 0.4 : 0.22, { freq: big ? 500 : 900, to: big ? 1600 : 2600, vol: big ? 0.09 : 0.05, q: 0.9, pan }); }
+  // Acid hitting the bridge: a hiss and a drip.
+  hiss(pan) { this._noise(0.7, { freq: 5000, to: 2500, vol: 0.1, q: 0.6, pan }); this._tone(900, 0.12, { to: 300, vol: 0.06, type: 'sine', pan }); }
+
+  // ---------- ambience ----------
+  // One looping noise through a filter, and a soft hum, set per zone; small sounds on top (bubbles,
+  // a heartbeat inside the kraken, a clank on the oil field). Built once, never rebuilt in a run.
+  _buildAmbience() {
+    const ctx = this.ctx;
+    this.amb = ctx.createGain(); this.amb.gain.value = 0; this.amb.connect(this.sfxBus);
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    this.ambF = ctx.createBiquadFilter(); this.ambF.type = 'lowpass'; this.ambF.frequency.value = 500; this.ambF.Q.value = 0.5;
+    this.ambG = ctx.createGain(); this.ambG.gain.value = 0;
+    src.connect(this.ambF).connect(this.ambG).connect(this.amb);
+    src.start();
+    const hum = ctx.createOscillator(); hum.type = 'triangle'; hum.frequency.value = 98;
+    this.humG = ctx.createGain(); this.humG.gain.value = 0;
+    hum.connect(this.humG).connect(this.amb);
+    hum.start();
+    this.hum = hum;
+    this.ambZone = null; this.ambT = 0; this.ambNext = 0; this.ear0 = 20000;
+  }
+
+  // zone: scenery zone name, or 'under' / 'gut'. on: false in menus (quieter). Call every frame.
+  ambience(zone, under, gut, on, t) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.amb) return;
+    const now = ctx.currentTime;
+    const key = gut > 0.5 ? 'gut' : under > 0.5 ? 'under' : AMB[zone] ? zone : 'open';
+    const z = AMB[key];
+    if (key !== this.ambZone) {
+      this.ambZone = key;
+      this.ambF.type = z.type;
+      this.ambF.frequency.setTargetAtTime(z.f, now, 0.6);
+      this.ambF.Q.setTargetAtTime(z.q, now, 0.6);
+      this.hum.frequency.setTargetAtTime(z.hum || 98, now, 0.8);
+      this.humG.gain.setTargetAtTime(z.humV || 0, now, 0.8);
+    }
+    this.amb.gain.setTargetAtTime(on ? 1 : 0.5, now, 0.5);
+    // The sea breathes: the wash swells and falls; wind comes in gusts.
+    if (now > this.ambT) {
+      this.ambT = now + 0.25;
+      const swell = z.swell ? 0.55 + 0.45 * Math.sin(t * (z.rate || 0.7)) * Math.sin(t * 0.23 + 1) : 1;
+      this.ambG.gain.setTargetAtTime(z.v * swell, now, 0.3);
+    }
+    // The ear: muffled under the sea, a little less inside the kraken.
+    const shut = Math.max(under, gut * 0.75);
+    const ear = 20000 * Math.pow(650 / 20000, shut);
+    if (Math.abs(ear - this.ear0) > this.ear0 * 0.05) { this.ear0 = ear; this.ear.frequency.setTargetAtTime(ear, now, 0.08); }
+    // Small sounds now and then.
+    if (on && now > this.ambNext) {
+      if (key === 'gut') {
+        this.ambNext = now + 0.95;
+        this._tone(68, 0.16, { type: 'sine', to: 42, vol: 0.32, bus: this.amb });
+        this._noise(0.1, { freq: 160, vol: 0.18, type: 'lowpass', bus: this.amb });
+        this._tone(62, 0.16, { type: 'sine', to: 40, vol: 0.22, at: 0.26, bus: this.amb });
+      } else if (key === 'under') {
+        this.ambNext = now + 0.25 + Math.random() * 0.6;
+        this._tone(500 + Math.random() * 700, 0.07, { type: 'sine', to: 1400 + Math.random() * 900, vol: 0.035, pan: Math.random() * 1.6 - 0.8, bus: this.amb });
+      } else if (key === 'oil' || key === 'harbour') {
+        this.ambNext = now + 2.5 + Math.random() * 4;
+        this._tone(key === 'oil' ? 260 : 190, 0.5, { type: 'triangle', to: key === 'oil' ? 230 : 170, vol: 0.03, pan: Math.random() > 0.5 ? 0.7 : -0.7, bus: this.amb });
+      } else if (key === 'ice') {
+        this.ambNext = now + 3 + Math.random() * 5;
+        this._noise(0.35, { freq: 3200, to: 900, vol: 0.05, q: 2, pan: Math.random() * 1.6 - 0.8, bus: this.amb });     // ice cracking far off
+      } else this.ambNext = now + 5;
+    }
   }
 
   click() { this._tone(NOTE(81), 0.05, { vol: 0.05, type: 'triangle' }); }

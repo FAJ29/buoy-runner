@@ -1036,38 +1036,43 @@ const events = {
   tentacleWarn() {
     if (!g.krakenSeen) { g.krakenSeen = true; toast('🐙 Something is awake down there…', 2.6); }
   },
+  pass(o, dx) {
+    if (g.real - (g.passT || 0) < 0.15) return;
+    g.passT = g.real;
+    audio.pass(dx / 3, o.type === 'ship' || o.type === 'wreck' || o.type === 'crane' || o.type === 'tsunami');
+  },
   tentacle(o) {
-    later(1, () => audio.shipHit());
+    later(1, () => audio.shipHit(o.side * 0.7));
     g.shake = Math.max(g.shake, 0.4);
     g.heavyT = 1.2;
     buzz(30);
     spray.burst(o.side * 3.8, -0.2, o.z, 22, '#bfe6f7', { speed: 5, up: 9, size: 0.22, life: 0.9, spread: 2 });
   },
   acid(o) {
-    later(1, () => audio.splash(false));
+    later(1, () => audio.hiss((o.cx - player.x) / 3));
     g.shake = Math.max(g.shake, 0.25);
     buzz(20);
   },
   bolt(o) {
-    audio.thunder();
+    audio.thunder((o.cx - player.x) / 3);
     weather.lightning();
     g.shake = Math.max(g.shake, 0.3);
     buzz(30);
   },
   shipWarn(o) {
-    audio.horn();
+    audio.horn(o.side * 0.7);
     toast('⚠ Ship incoming! Watch the red lanes', 1.8);
     edgeWarn(o.side);
   },
   tsunamiWarn(o) {
-    audio.horn();
+    audio.horn(o.side * 0.7);
     toast('🌊 Tsunami! It will smash the red lanes', 2.0);
     g.heavyT = Math.max(g.heavyT || 0, 2.5);           // the wave rears up close to the camera
     edgeWarn(o.side);
   },
   tsunamiImpact(o) {
     edgeWarn(0);
-    later(1, () => { audio.shipHit(); audio.splash(true); });
+    later(1, () => { audio.shipHit(o.side * 0.6); audio.splash(true, o.side * 0.6); });
     later(2, () => buzz(30));
     g.shake = Math.max(g.shake, 0.65);
     g.lens = 1;                                            // water hits the camera
@@ -1078,7 +1083,7 @@ const events = {
   },
   shipImpact(o) {
     edgeWarn(0);
-    later(1, () => audio.shipHit());
+    later(1, () => audio.shipHit(o.side * 0.6));
     g.shake = Math.max(g.shake, 0.55);
     g.heavyT = 1.5;
     particles.burst(o.tip, 0.6, o.z, 30, '#a8743f', { speed: 7, up: 8, size: 0.22 });
@@ -1593,6 +1598,7 @@ function update(rawDt) {
   water.mesh.position.y = WATER_Y + 9 * Math.max(g.diveA, gutU);     // the surface closes over the walkway
   water.mesh.visible = g.gutA < 0.97;                                 // inside the kraken there is no sea above
   kraken.update(g.diveA, spawner.calm, player, g.real, rawDt);
+  audio.ambience(g.zone, Math.max(g.diveA, gutU * (1 - g.gutA)), g.gutA, g.state === 'playing' || g.state === 'intro', g.real);
   // The mouth stands across the route at the end of every swallowing dive.
   const dk = routed ? diveAt(g.distance) : -1, gk = routed ? gutAt(g.distance) : -1;
   const mk = gk >= 0 ? gk : dk >= GUT.from ? dk : -1;
