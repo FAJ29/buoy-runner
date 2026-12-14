@@ -11,6 +11,7 @@ import { Particles } from './fx.js';
 import { Weather } from './weather.js';
 import * as pwa from './pwa.js';
 import { bendObject, updateBend } from './bend.js';
+import { buildBot } from './botmodel.js';
 import { Post } from './post.js';
 import { Water, WATER_Y } from './water.js';
 import { Atmosphere } from './atmosphere.js';
@@ -1663,7 +1664,8 @@ if (DEBUG) {
 new GLTFLoader().load(
   'assets/models/buoy_bot.glb',
   (gltf) => {
-    const bot = gltf.scene.getObjectByName('BuoyBot') || gltf.scene;
+    // v55: the bot is built in code as a smooth nun buoy; the Blender file still lends its materials.
+    const bot = buildBot(gltf.scene.getObjectByName('BuoyBot') || gltf.scene, 'nun');
     player = new Player(scene, bot, quality);
     bendObject(scene);   // world, bot, effects and particles all follow the track bend
     warmAll();
