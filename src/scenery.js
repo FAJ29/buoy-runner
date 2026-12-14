@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { diveAt } from './ride.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { blob, dome, tube, rock, box, cyl, cone, merged, vcMaterial } from './geo.js';
+import { blob, dome, tube, rock, rbox, hull, sheet, strut, box, cyl, cone, merged, vcMaterial } from './geo.js';
 import { WATER_Y, WAVES, seaUniforms, seaMaterial } from './water.js';
 import { bendUniforms } from './bend.js';
 
@@ -93,19 +93,20 @@ function solarGeometry() {
   return g;
 }
 function towerGeometry() {
-  const t = new THREE.CylinderGeometry(0.45, 0.85, 26, 10).translate(0, 13, 0);
+  const t = new THREE.CylinderGeometry(0.45, 0.85, 26, 12).translate(0, 13, 0);
   const c = new THREE.Color('#eef1f4'), n = t.attributes.position.count, col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
   t.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return merged([t, cyl(1.3, 3.2, '#ffc928', 0, 0.6, 0, 10), box(1.3, 1.3, 3.2, '#eef1f4', 0, 26.4, 0.4)].map((g) => { g.deleteAttribute('uv'); return g; }));
+  // Yellow transition piece with a railing, and a streamlined nacelle.
+  return merged([t, cyl(1.3, 3.2, '#ffc928', 0, 0.6, 0, 14), cyl(1.9, 0.25, '#9aa3ad', 0, 2.3, 0, 14),
+    blob(0.75, 0.78, 2.1, '#eef1f4', 0, 26.4, 0.5, 0, 0, 0, 12)].map((g) => { g.deleteAttribute('uv'); return g; }));
 }
 function rotorGeometry() {
-  const p = [cyl(0.55, 0.9, '#eef1f4', 0, 0, 0, 8, Math.PI / 2)];
+  // Spinner and three blades with a twisted, tapering profile; the rotor turns about Z.
+  const p = [blob(0.6, 0.6, 0.85, '#eef1f4', 0, 0, -0.1, 0, 0, 0, 10)];
   for (let i = 0; i < 3; i++) {
-    const b = new THREE.BoxGeometry(0.95, 12, 0.22).translate(0, 6.3, 0).rotateZ((i * Math.PI * 2) / 3);
-    const c = new THREE.Color('#f6f8fa'), n = b.attributes.position.count, col = new Float32Array(n * 3);
-    for (let k = 0; k < n; k++) col.set([c.r, c.g, c.b], k * 3);
-    b.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const b = tube([[0, 0.3, 0], [0.18, 2.2, 0], [0.12, 7, 0], [0, 12.6, 0]], [0.34, 0.62, 0.36, 0.06], '#f6f8fa', { radial: 6, steps: 6, flat: 0.28, side: [0, 0, 1] });
+    b.rotateZ((i * Math.PI * 2) / 3);
     p.push(b);
   }
   return merged(p.map((g) => { g.deleteAttribute('uv'); return g; }));
@@ -113,26 +114,39 @@ function rotorGeometry() {
 
 // Barge with a stack of containers: white boxes, tinted per barge.
 function bargeGeometry() {
-  const p = [box(4.6, 1.0, 11, '#8a8f96', 0, 0.1, 0)];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < (i === 1 ? 3 : 2); j++) p.push(box(2.0, 1.5, 3.2, j % 2 ? '#ffffff' : '#e6e6e6', (j % 2 ? 1.05 : -1.05) * (j < 2 ? 1 : 0), 1.35 + (j < 2 ? 0 : 1.5), (i - 1) * 3.4));
+  const p = [hull(11.5, 4.8, 1.2, '#8a8f96', 0, 0.75, 0, { bow: 0.8 }), rbox(4.4, 0.3, 10, '#6f757d', 0, 0.72, 0, 0, 0, 0, 0.12)];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < (i === 1 ? 3 : 2); j++) p.push(rbox(2.0, 1.5, 3.2, j % 2 ? '#ffffff' : '#e6e6e6', (j % 2 ? 1.05 : -1.05) * (j < 2 ? 1 : 0), 1.62 + (j < 2 ? 0 : 1.5), (i - 1) * 3.4, 0, 0, 0, 0.12));
   return merged(p);
 }
-// Gantry crane on a quay block.
+// Gantry crane on a quay block: four legs braced in pairs, a boom, a trolley and a box on the hook.
 function gantryGeometry() {
   const R = '#d8452f', D = '#2a2e36';
-  return merged([
-    box(9, 2.2, 9, '#9aa3ad', 0, 0.4, 0),
-    box(0.7, 16, 0.7, R, -3, 9.5, -3), box(0.7, 16, 0.7, R, 3, 9.5, -3), box(0.7, 16, 0.7, R, -3, 9.5, 3), box(0.7, 16, 0.7, R, 3, 9.5, 3),
-    box(7, 0.8, 7, R, 0, 17.6, 0), box(22, 1.0, 1.2, R, 5, 18.4, 0), box(1.6, 1.4, 1.6, D, 9, 17.3, 0), box(0.14, 7, 0.14, D, 9, 13.5, 0),
-    box(2.2, 1.5, 3.2, '#2f7fd6', 9, 9.4, 0),
-  ]);
+  const p = [rbox(9, 2.2, 9, '#9aa3ad', 0, 0.4, 0, 0, 0, 0, 0.5)];
+  for (const sx of [-3, 3]) for (const sz of [-3, 3]) p.push(strut([sx * 1.05, 1.5, sz * 1.05], [sx, 17.4, sz], 0.42, R, 10, 0.32));
+  for (const sx of [-3, 3]) p.push(strut([sx, 4, -3], [sx, 14, 3], 0.14, R, 6), strut([sx, 4, 3], [sx, 14, -3], 0.14, R, 6));
+  p.push(rbox(7, 0.8, 7, R, 0, 17.6, 0, 0, 0, 0, 0.3), rbox(22, 1.0, 1.2, R, 5, 18.4, 0, 0, 0, 0, 0.3), strut([-3, 18.2, 0], [0, 22, 0], 0.12, D, 6), strut([0, 22, 0], [15, 18.9, 0], 0.08, D, 6),
+    rbox(1.6, 1.4, 1.6, D, 9, 17.3, 0, 0, 0, 0, 0.3), cyl(0.07, 7, D, 9, 13.5, 0, 6), rbox(2.2, 1.5, 3.2, '#2f7fd6', 9, 9.4, 0, 0, 0, 0, 0.12));
+  return merged(p);
 }
-// Oil platform: legs, deck, quarters, derrick and a flare boom.
+// Oil platform: four braced tubular legs, a deck with rounded modules, a lattice derrick, a helideck
+// and a flare boom.
 function rigGeometry() {
-  const Y = '#ffc928', G = '#7d858e', D = '#3d454e';
-  const p = [box(16, 1.4, 12, G, 0, 9, 0), box(6, 4, 5, '#eef1f4', -4, 11.7, -2), box(5.2, 0.4, 4.4, '#d83a2e', -4, 13.9, -2), box(9, 0.5, 0.6, D, 10.5, 11.5, 4, 0, 0, 0.5)];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(box(1.5, 11, 1.5, Y, sx * 6.5, 3.5, sz * 4.5));
-  for (let i = 0; i < 4; i++) p.push(box(3.2 - i * 0.6, 3.2, 3.2 - i * 0.6, i % 2 ? '#d83a2e' : '#eef1f4', 3.5, 11.3 + i * 3.2, 1));
+  const Y = '#ffc928', G = '#7d858e', D = '#3d454e', W = '#eef1f4', RD = '#d83a2e';
+  const p = [rbox(16, 1.4, 12, G, 0, 9, 0, 0, 0, 0, 0.45), rbox(6, 4, 5, W, -4, 11.7, -2, 0, 0, 0, 0.5),
+    cyl(3.1, 0.35, RD, -4, 13.9, -2, 16), cyl(2.6, 0.38, '#f4f4ee', -4, 13.92, -2, 16),
+    rbox(3.4, 2.4, 3.2, '#c7ccd2', 4.6, 10.9, -3.4, 0, 0, 0, 0.4), cyl(1.0, 3.4, '#9aa3ad', -6.2, 11.4, 3.8, 12), cyl(1.0, 3.4, '#9aa3ad', -3.8, 11.4, 3.8, 12)];
+  // Legs lean in toward the deck, with X braces between them.
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(strut([sx * 7.6, -2, sz * 5.4], [sx * 6.5, 8.6, sz * 4.5], 0.85, Y, 12, 0.7));
+  for (const sz of [-1, 1]) p.push(strut([-7.2, 0.5, sz * 5.1], [6.8, 6.5, sz * 4.7], 0.22, Y, 6), strut([7.2, 0.5, sz * 5.1], [-6.8, 6.5, sz * 4.7], 0.22, Y, 6));
+  for (const sx of [-1, 1]) p.push(strut([sx * 7.3, 1, -5.1], [sx * 6.9, 6, 4.7], 0.22, Y, 6));
+  // Derrick: four legs to a crown, with rings.
+  const dx = 3.5, dz = 1, h = 12.8;
+  for (const a of [-1, 1]) for (const b of [-1, 1]) p.push(strut([dx + a * 1.7, 9.7, dz + b * 1.7], [dx + a * 0.35, 9.7 + h, dz + b * 0.35], 0.13, W, 5));
+  for (let i = 1; i < 5; i++) { const f = i / 5, w = 1.7 - 1.35 * f, y = 9.7 + h * f;
+    p.push(strut([dx - w, y, dz - w], [dx + w, y, dz + w], 0.09, i % 2 ? RD : W, 4), strut([dx + w, y, dz - w], [dx - w, y, dz + w], 0.09, i % 2 ? RD : W, 4)); }
+  p.push(cyl(0.6, 0.6, RD, dx, 9.7 + h + 0.2, dz, 8));
+  // Flare boom: a lattice arm reaching out from the deck edge.
+  p.push(strut([6.5, 10.5, 4], [14.5, 15.2, 4], 0.3, D, 8), strut([6.5, 9.6, 4.6], [14.5, 15.0, 4], 0.12, D, 5), strut([6.5, 9.6, 3.4], [14.5, 15.0, 4], 0.12, D, 5));
   return merged(p);
 }
 function icebergGeometry() {
@@ -286,9 +300,11 @@ export function waveMaterial(water) {
   });
 }
 function sailboatGeometry() {
-  const p = [box(1.8, 0.8, 5.2, '#f4f4ee', 0, 0.3, 0), box(1.4, 0.5, 1.4, '#1d4f9e', 0, 0.7, -3, 0, 0.78), box(1.5, 0.5, 1.6, '#c99258', 0, 0.95, 1.2), box(0.14, 7, 0.14, '#55607a', 0, 4.2, -0.3)];
-  for (let i = 0; i < 6; i++) p.push(box(0.08, 0.95, 3.0 - i * 0.48, '#ffffff', 0, 1.6 + i * 0.95, 0.35 + 1.5 - (3.0 - i * 0.48) / 2));
-  for (let i = 0; i < 4; i++) p.push(box(0.08, 0.95, 1.6 - i * 0.38, '#ff6a00', 0, 1.6 + i * 0.95, -0.5 - (1.6 - i * 0.38) / 2));
+  // A sloop, bow toward -Z: curved hull, cabin, mast, a full mainsail and a jib.
+  const p = [hull(5.4, 1.9, 0.9, '#f4f4ee', 0, 0.62, 0), rbox(1.3, 0.55, 1.7, '#c99258', 0, 0.9, 0.9, 0, 0, 0, 0.18), rbox(1.36, 0.1, 0.4, '#1d4f9e', 0, 0.66, -1.9, 0, 0, 0, 0.04),
+    cyl(0.07, 7.2, '#55607a', 0, 4.3, -0.3, 6), strut([0, 1.35, -0.3], [0, 1.35, 2.4], 0.06, '#55607a', 5),
+    sheet([0, 1.45, -0.2], [0, 1.45, 2.35], [0, 7.6, -0.25], [0, 7.6, -0.25], '#ffffff', 0.35, [1, 0, 0], 4, 6),
+    sheet([0, 1.2, -2.5], [0, 1.4, -0.45], [0, 6.6, -0.35], [0, 6.6, -0.35], '#ff6a00', 0.25, [1, 0, 0], 3, 5)];
   return merged(p);
 }
 
@@ -332,12 +348,16 @@ function serpentHeadGeometry() {
 }
 // A wreck that still sails: dark hull, torn grey sails, bow toward -Z.
 function ghostShipGeometry() {
+  // A wrecked galleon: high stern castle, two masts with torn, ragged sails.
   const H = '#2b2f3a', H2 = '#3a3f4c', S = '#aeb9b4', p = [
-    box(3.4, 2.2, 12, H, 0, 0.6, 0), box(2.6, 1.6, 2.6, H2, 0, 1.3, -6.6, 0, 0.78), box(3.8, 2.4, 3, H2, 0, 2.6, 4.8),
-    box(0.3, 13, 0.3, H, 0, 8, -1.5), box(0.26, 10, 0.26, H, 0, 6.5, 3), box(0.2, 0.2, 5, H, 0, 2.6, -8.4, 0.3),
+    hull(12.5, 3.6, 2.2, H, 0, 1.4, 0, { bow: 0.7 }), rbox(3.3, 1.1, 2.6, H2, 0, 1.9, -5.0, 0, 0, 0, 0.35), rbox(3.6, 2.4, 3, H2, 0, 2.6, 4.6, 0, 0, 0, 0.35),
+    cyl(0.16, 13, H, 0, 8, -1.5, 6), cyl(0.14, 10, H, 0, 6.5, 3, 6), strut([0, 2.2, -6.0], [0, 3.8, -9.0], 0.1, H, 5),
   ];
   for (const [z, y, w, h] of [[-1.5, 11, 6, 2.4], [-1.5, 8, 7, 2.6], [-1.5, 5.2, 4.5, 1.8], [3, 9, 5, 2.2], [3, 6.2, 5.6, 2.4]]) {
-    p.push(box(w * 0.55, h, 0.1, S, -w * 0.2, y, z + 0.2), box(w * 0.3, h * 0.6, 0.1, S, w * 0.3, y + h * 0.2, z + 0.2));
+    p.push(cyl(0.07, w, H, 0, y + h / 2, z, 4, 0, Math.PI / 2));     // yard
+    // Two torn halves of a square sail, bellied forward.
+    p.push(sheet([-w / 2, y - h / 2, z], [-w * 0.05, y - h / 2 + 0.6, z], [-w * 0.05, y + h / 2, z], [-w / 2, y + h / 2, z], S, 0.4, [0, 0, -1], 3, 3),
+      sheet([w * 0.12, y - h * 0.1, z], [w * 0.45, y - h / 2 + 0.3, z], [w * 0.45, y + h / 2, z], [w * 0.12, y + h / 2, z], S, 0.3, [0, 0, -1], 3, 3));
   }
   return merged(p);
 }
@@ -523,26 +543,29 @@ export class Scenery {
     const { dt, playerZ, distance, t } = c;
     this.zone = zoneAt(distance);
 
-    // Draw the pieces of the beats around the bot. A beat keeps its instance numbers as it comes
-    // closer, so tints stay put.
+    // Draw the pieces of the beats around the bot. Live copies are packed at the front of each
+    // instanced mesh and only those are drawn (mesh.count), so empty slots cost the GPU nothing.
     const first = Math.floor(distance / BEAT) - 1, o = this._o;
     for (let w = 0; w < WINDOW; w++) this._pieces[w] = pieceAt(first + w);
     for (const p of this.kinds) {
       // A kind with no piece near the bot is neither updated nor drawn.
       if (!this._pieces.includes(p.piece)) { p.mesh.visible = false; continue; }
       p.mesh.visible = true;
+      let n = 0;
       for (let w = 0; w < WINDOW; w++) {
-        const k = first + w, base = (((k % WINDOW) + WINDOW) % WINDOW) * p.per;
-        if (this._pieces[w] !== p.piece) { for (let j = 0; j < p.per; j++) p.mesh.setMatrixAt(base + j, this._zero); continue; }
+        if (this._pieces[w] !== p.piece) continue;
+        const k = first + w;
         for (let j = 0; j < p.per; j++) {
           o.z = 0; o.rx = 0; o.ry = 0; o.rz = 0; o.s = 1;
           p.at(k, j, t, o);
           this._v.set(o.x, o.y, -(k + 0.5) * BEAT + o.z);
           this._e.set(o.rx, o.ry, o.rz);
-          p.mesh.setMatrixAt(base + j, this._m.compose(this._v, this._q.setFromEuler(this._e), this._s2.setScalar(o.s)));
-          if (p.tint) p.mesh.setColorAt(base + j, TINTS[Math.floor(hash(k * 3 + j + 5) * TINTS.length)]);
+          p.mesh.setMatrixAt(n, this._m.compose(this._v, this._q.setFromEuler(this._e), this._s2.setScalar(o.s)));
+          if (p.tint) p.mesh.setColorAt(n, TINTS[Math.floor(hash(k * 3 + j + 5) * TINTS.length)]);
+          n++;
         }
       }
+      p.mesh.count = n;
       p.mesh.instanceMatrix.needsUpdate = true;
       if (p.tint && p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
     }

@@ -2,7 +2,7 @@
 // decorative buoys are recycled as the player moves, so nothing is
 // created during play.
 import * as THREE from 'three';
-import { box, longBox, cyl, cone, merged, vcMaterial } from './geo.js';
+import { box, longBox, cyl, cone, merged, vcMaterial, paintGeo } from './geo.js';
 
 const TILE = 24;
 const TILES = 8;
@@ -28,8 +28,9 @@ function tileGeometry(style = 'wood') {
   for (let z = 0; z < TILE; z += c.seamGap) p.push(box(7.4, 0.012, 0.06, c.seam, 0, 0.006, -z));
   for (const x of [-1.1, 1.1]) p.push(longBox(0.08, 0.014, TILE, c.lane, x, 0.008, -TILE / 2, 8));
   for (const s of [-1, 1]) {
-    p.push(longBox(0.1, 0.1, TILE, c.rail, s * 3.6, 0.85, -TILE / 2, 8));
-    for (let z = 0; z < TILE; z += 6) p.push(box(0.16, 0.9, 0.16, c.post, s * 3.6, 0.45, -z - 1));
+    // A round hand rail (split along its length so it bends with the track) on round posts.
+    p.push(paintGeo(new THREE.CylinderGeometry(0.055, 0.055, TILE, 8, 8).rotateX(Math.PI / 2).translate(s * 3.6, 0.85, -TILE / 2), c.rail));
+    for (let z = 0; z < TILE; z += 6) p.push(cyl(0.075, 0.9, c.post, s * 3.6, 0.45, -z - 1, 8));
     // Pontoon drums under the deck, half in the water.
     for (let z = 0; z < TILE; z += 6) {
       p.push(cyl(0.5, 5, z % 12 ? c.drumB : c.drumA, s * 2.8, -0.6, -z - 3, 10, Math.PI / 2));

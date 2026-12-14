@@ -2,7 +2,7 @@
 // carries it on a board for about ten seconds. No obstacles there (see quietZone in main.js), only
 // coins that weave across the lanes. The lift is real: the bot's ground level goes up with the wave.
 import * as THREE from 'three';
-import { box, blob, tube, merged, vcMaterial } from './geo.js';
+import { blob, tube, hull, strut, cyl, merged, vcMaterial } from './geo.js';
 
 // The route repeats every 2200 m: jet ski 430, wave ride 700, cross current 1150, drone 1500, dive 2150.
 // Stretches at 700 m, 2900 m, 5100 m ...
@@ -48,10 +48,10 @@ export class JetSki {
   constructor(scene) {
     const W = '#f4f6f8', O = '#ff6a00', D = '#1d2530', B = '#19b7d6';
     this.mesh = new THREE.Mesh(merged([
-      box(0.95, 0.34, 2.3, W, 0, 0.17, 0), box(0.7, 0.3, 0.7, W, 0, 0.2, -1.4), box(0.4, 0.22, 0.4, O, 0, 0.2, -1.9),
-      box(0.99, 0.1, 2.3, O, 0, 0.08, 0), box(0.6, 0.16, 1.0, D, 0, 0.42, 0.35),
-      box(0.12, 0.5, 0.12, D, 0, 0.6, -0.75), box(0.9, 0.09, 0.12, D, 0, 0.86, -0.75),
-      box(0.99, 0.06, 0.5, B, 0, 0.3, -0.5),
+      hull(3.0, 1.05, 0.3, W, 0, 0.32, -0.15, { bow: 0.55 }), blob(0.53, 0.06, 1.45, O, 0, 0.06, -0.1, 0, 0, 0, 14),
+      blob(0.38, 0.2, 0.62, W, 0, 0.36, -0.95, 0, 0, 0, 12), blob(0.26, 0.14, 0.62, D, 0, 0.44, 0.38, 0, 0, 0, 12),
+      strut([0, 0.4, -0.85], [0, 0.82, -0.72], 0.05, D, 6), strut([-0.42, 0.86, -0.72], [0.42, 0.86, -0.72], 0.04, D, 6),
+      blob(0.5, 0.04, 0.22, B, 0, 0.34, -0.45, 0, 0, 0, 10),
     ]), vcMaterial);
     this.mesh.castShadow = true;
     this.mesh.visible = false;
@@ -126,7 +126,7 @@ export class Kraken {
 export class Rivals {
   constructor(scene, n = 3) {
     this.gates = [];
-    const postGeo = merged([box(0.22, 5.4, 0.22, '#f4f4ee', -3.9, 2.7, 0), box(0.22, 5.4, 0.22, '#f4f4ee', 3.9, 2.7, 0)]);
+    const postGeo = merged([cyl(0.11, 5.4, '#f4f4ee', -3.9, 2.7, 0, 10), cyl(0.11, 5.4, '#f4f4ee', 3.9, 2.7, 0, 10), blob(0.17, 0.17, 0.17, '#ff6a00', -3.9, 5.45, 0, 0, 0, 0, 8), blob(0.17, 0.17, 0.17, '#ff6a00', 3.9, 5.45, 0, 0, 0, 0, 8)]);
     const bannerGeo = new THREE.PlaneGeometry(7.6, 0.95);
     for (let i = 0; i < n; i++) {
       const canvas = document.createElement('canvas');
@@ -183,9 +183,8 @@ export class WaveRide {
     this.wave.frustumCulled = false;
     this.wave.visible = false;
     this.board = new THREE.Mesh(merged([
-      box(0.62, 0.07, 2.1, '#fff3d6', 0, 0, 0), box(0.44, 0.07, 0.5, '#fff3d6', 0, 0, -1.2),
-      box(0.62, 0.075, 0.22, '#ff6a00', 0, 0, -0.55), box(0.62, 0.075, 0.22, '#19b7d6', 0, 0, 0.55),
-      box(0.06, 0.22, 0.4, '#ff6a00', 0, -0.13, 0.85),
+      blob(0.33, 0.045, 1.3, '#fff3d6', 0, 0, -0.1, 0, 0, 0, 14), blob(0.3, 0.05, 0.12, '#ff6a00', 0, 0.002, -0.55, 0, 0, 0, 10),
+      blob(0.3, 0.05, 0.12, '#19b7d6', 0, 0.002, 0.55, 0, 0, 0, 10), blob(0.03, 0.13, 0.2, '#ff6a00', 0, -0.12, 0.85, 0, 0, 0, 8),
     ]), vcMaterial);
     this.board.castShadow = true;
     this.board.visible = false;
@@ -205,5 +204,72 @@ export class WaveRide {
     this.roll += (lean - this.roll) * Math.min(1, dt * 8);
     this.board.position.set(player.x, player.y + 0.05, player.z);
     this.board.rotation.set(0, -this.roll * 0.5, -this.roll);
+  }
+}
+
+// Wind and current you can see: thin streaks that fly across the walkway (cross wind) or drift
+// and weave past under the sea (current). One instanced mesh, built at load, never rebuilt.
+// Streaks hang still along the route, so the bot runs through them; they only move sideways.
+// update(): mode 0 off, 1 wind, 2 current; dir is the way the air or water flows (-1 or 1);
+// gust 0..1 is the build-up before a shove: more, longer and faster streaks.
+export class Flow {
+  constructor(scene, n = 64) {
+    const g = new THREE.BufferGeometry();       // a long thin diamond, tips at x = ±0.5
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0, 0.5, 0, 0.5, 0, 0, 0, -0.5, 0], 3));
+    g.setIndex([0, 2, 1, 0, 3, 2]);
+    const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+    this.mesh = new THREE.InstancedMesh(g, mat, n);
+    this.mesh.frustumCulled = false;
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler();
+    this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
+    this.wind = new THREE.Color('#ffffff'); this.water = new THREE.Color('#b8f2ff');
+    for (let i = 0; i < n; i++) { this.mesh.setMatrixAt(i, this.zero); this.mesh.setColorAt(i, this._c.setRGB(0, 0, 0)); }
+    this.s = Array.from({ length: n }, () => ({ x: 0, y: 0, z: 0, v: 0, len: 0, ph: 0, live: false }));
+    this.a = 0; this.mode = 1;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+  }
+
+  _spawn(s, playerZ, far) {
+    const under = this.mode === 2;
+    s.x = (Math.random() * 2 - 1) * 16;
+    s.y = under ? 0.3 + Math.random() * 6.5 : 0.2 + Math.random() * 2.6;
+    s.z = under ? playerZ - (far ? 6 + Math.random() * 46 : 44 + Math.random() * 10) : playerZ - (far ? 1 + Math.random() * 32 : 30 + Math.random() * 8);
+    s.v = under ? 3 + Math.random() * 4 : 17 + Math.random() * 13;
+    s.len = under ? 0.8 + Math.random() * 1.6 : 1.4 + Math.random() * 3.2;
+    s.ph = Math.random() * 6.3; s.live = true;
+  }
+
+  reset() { this.a = 0; this.mesh.visible = false; for (const s of this.s) s.live = false; }
+
+  update(dt, mode, dir, gust, playerZ, t) {
+    if (mode) this.mode = mode;
+    this.a += ((mode ? 1 : 0) - this.a) * Math.min(1, dt * 1.6);
+    if (!mode && this.a < 0.01) { if (this.mesh.visible) this.reset(); return; }
+    if (!this.mesh.visible) { this.mesh.visible = true; for (const s of this.s) this._spawn(s, playerZ, true); }
+    const under = this.mode === 2, col = under ? this.water : this.wind;
+    const push = 0.55 + gust * 0.9;
+    // Calm stretches show fewer streaks; a gust brings them all.
+    const shown = Math.round(this.s.length * (under ? 0.75 : 0.35 + 0.65 * gust));
+    for (let i = 0; i < this.s.length; i++) {
+      const s = this.s[i];
+      if (!s.live || s.z > playerZ + 5) this._spawn(s, playerZ, false);
+      s.x += dir * s.v * push * dt;
+      if (s.x * dir > 17) s.x -= dir * 34;
+      if (i >= shown) { this.mesh.setMatrixAt(i, this.zero); continue; }
+      const wob = under ? Math.sin(t * 1.3 + s.ph + s.x * 0.35) : Math.sin(t * 3 + s.ph) * 0.25;
+      const y = s.y + wob * (under ? 0.45 : 0.12);
+      const edge = Math.min(1, (17 - Math.abs(s.x)) / 4);          // fade in and out at the sides
+      const near = Math.min(1, (playerZ + 5 - s.z) / 6, (s.z - playerZ + (under ? 56 : 40)) / 10);
+      const k = this.a * edge * near * (under ? 0.32 + 0.3 * gust : 0.3 + 0.6 * gust);
+      this.mesh.setColorAt(i, this._c.copy(col).multiplyScalar(Math.max(0, k)));
+      this._q.setFromEuler(this._e.set(0, 0, under ? Math.cos(t * 1.3 + s.ph + s.x * 0.35) * 0.25 * dir : 0));
+      const len = s.len * (under ? 1 : 0.7 + gust * 0.8);
+      this.mesh.setMatrixAt(i, this._m.compose(this._p.set(s.x, y, s.z), this._q, this._s.set(len, under ? 0.07 : 0.06, 1)));
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
   }
 }

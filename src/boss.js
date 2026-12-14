@@ -2,7 +2,7 @@
 // crates, bars and gates onto the lanes. Each drop shows a red marker on the deck first.
 // Regular obstacles stop for that stretch (see quietZone in main.js). Outlast it for a reward.
 import * as THREE from 'three';
-import { box, cyl, merged, vcMaterial } from './geo.js';
+import { rbox, blob, strut, cyl, merged, vcMaterial } from './geo.js';
 import { LANES } from './config.js';
 import { rng } from './meta.js';
 
@@ -19,13 +19,14 @@ export const bossStart = (k) => BOSS.first + k * BOSS.every;
 function droneGeometry() {
   const D = '#2f3640', M = '#59636f', Y = '#ffc928';
   const p = [
-    box(3.4, 1.1, 2.6, D, 0, 0, 0), box(2.6, 0.5, 2.0, M, 0, 0.75, 0), box(3.5, 0.16, 0.5, Y, 0, -0.1, 1.31),
-    box(1.6, 0.7, 1.6, M, 0, -0.85, 0), box(0.18, 1.0, 0.18, D, -0.6, -1.6, 0.6), box(0.18, 1.0, 0.18, D, 0.6, -1.6, 0.6),
-    box(0.18, 1.0, 0.18, D, -0.6, -1.6, -0.6), box(0.18, 1.0, 0.18, D, 0.6, -1.6, -0.6),
+    rbox(3.4, 1.1, 2.6, D, 0, 0, 0, 0, 0, 0, 0.45), blob(1.25, 0.4, 0.95, M, 0, 0.62, 0, 0, 0, 0, 14), rbox(3.3, 0.16, 0.4, Y, 0, -0.1, 1.2, 0, 0, 0, 0.07),
+    blob(0.8, 0.42, 0.8, M, 0, -0.7, 0, 0, 0, 0, 12),
   ];
+  // Landing legs: a bent strut each, with round feet.
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(strut([sx * 0.45, -0.7, sz * 0.45], [sx * 0.7, -2.05, sz * 0.7], 0.08, D, 6), blob(0.13, 0.08, 0.13, D, sx * 0.7, -2.1, sz * 0.7, 0, 0, 0, 6));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    p.push(box(2.4, 0.2, 0.3, D, sx * 2.6, 0.3, sz * 1.5, 0, sz * sx * 0.5));
-    p.push(cyl(0.22, 0.6, M, sx * 3.5, 0.55, sz * 2.05, 8));
+    p.push(strut([sx * 1.4, 0.25, sz * 1.0], [sx * 3.5, 0.4, sz * 2.05], 0.13, D, 8, 0.1));
+    p.push(cyl(0.26, 0.6, M, sx * 3.5, 0.55, sz * 2.05, 12), blob(0.26, 0.1, 0.26, M, sx * 3.5, 0.85, sz * 2.05, 0, 0, 0, 10));
   }
   return merged(p);
 }
@@ -42,11 +43,11 @@ export class Boss {
     body.frustumCulled = false;
     this.root.add(body);
     this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.28, 0.1), this.eyeMat);
+    const eye = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 1.9, 4, 10).rotateZ(Math.PI / 2).scale(1, 1, 0.45), this.eyeMat);
     eye.position.set(0, 0.25, 1.32);
     this.root.add(eye);
     this.rotors = [];
-    const rg = new THREE.BoxGeometry(2.6, 0.05, 0.22);
+    const rg = new THREE.SphereGeometry(1, 12, 6).scale(1.3, 0.025, 0.12);     // a thin rotor blade
     const rm = new THREE.MeshBasicMaterial({ color: 0x1a1d22, transparent: true, opacity: 0.75 });
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const r = new THREE.Mesh(rg, rm);

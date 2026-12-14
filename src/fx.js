@@ -5,10 +5,10 @@ const COLORS = new Map();
 
 export class Particles {
   // glow > 0: unlit and brighter than white, so the particles bloom.
-  constructor(scene, cap = 90, { glow = 0 } = {}) {
+  constructor(scene, cap = 90, { glow = 0, round = false } = {}) {
     this.cap = cap;
     this.mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
+      round ? new THREE.IcosahedronGeometry(0.62, 0) : new THREE.BoxGeometry(1, 1, 1),   // round: drops and bubbles; boxes: splinters
       glow ? new THREE.MeshBasicMaterial({ color: new THREE.Color(glow, glow, glow) }) : new THREE.MeshLambertMaterial({ color: '#ffffff' }),
       cap,
     );

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { LANES, STAGES, POWERS, PHYS, speedAt } from './config.js';
 import { rng, randomSeed } from './meta.js';
-import { box, cyl, cone, blob, tube, merged, vcMaterial } from './geo.js';
+import { box, rbox, hull, strut, cyl, cone, blob, tube, merged, vcMaterial } from './geo.js';
 import { bendObject } from './bend.js';
 
 // Hitboxes relative to the obstacle's position (lane centre, deck level).
@@ -35,19 +35,21 @@ const TSUNAMI = { warn: 2.7, impact: 1.1, startOffset: 30 };
 function obstacleGeometry(type) {
   const p = [];
   if (type === 'barrier') {
-    for (const x of [-0.82, 0.82]) p.push(box(0.12, 0.65, 0.34, '#2a2e36', x, 0.325, 0));
-    p.push(box(1.9, 0.42, 0.22, '#ff6a00', 0, 0.43, 0));
-    for (const x of [-0.6, 0, 0.6]) p.push(box(0.26, 0.43, 0.24, '#f4f4ee', x, 0.43, 0));
+    // Road barrier: two round bollard feet and a rounded striped beam.
+    for (const x of [-0.82, 0.82]) p.push(cyl(0.09, 0.62, '#2a2e36', x, 0.31, 0, 10), blob(0.2, 0.06, 0.2, '#2a2e36', x, 0.03, 0, 0, 0, 0, 10));
+    p.push(rbox(1.9, 0.42, 0.22, '#ff6a00', 0, 0.43, 0, 0, 0, 0, 0.09));
+    for (const x of [-0.6, 0, 0.6]) p.push(rbox(0.26, 0.43, 0.24, '#f4f4ee', x, 0.43, 0, 0, 0, 0, 0.06));
   } else if (type === 'gate') {
-    for (const x of [-1.0, 1.0]) p.push(box(0.14, 2.75, 0.14, '#2a2e36', x, 1.375, 0));
-    p.push(box(1.86, 1.6, 0.18, '#f4f4ee', 0, 1.8, 0));
-    for (const y of [1.15, 1.8, 2.45]) p.push(box(1.87, 0.2, 0.2, '#e8322e', 0, y, 0));
-    p.push(box(2.1, 0.12, 0.24, '#ffc400', 0, 2.68, 0));
+    for (const x of [-1.0, 1.0]) p.push(cyl(0.08, 2.75, '#2a2e36', x, 1.375, 0, 10), blob(0.1, 0.1, 0.1, '#2a2e36', x, 2.76, 0, 0, 0, 0, 8));
+    p.push(rbox(1.86, 1.6, 0.18, '#f4f4ee', 0, 1.8, 0, 0, 0, 0, 0.07));
+    for (const y of [1.15, 1.8, 2.45]) p.push(rbox(1.87, 0.2, 0.2, '#e8322e', 0, y, 0, 0, 0, 0, 0.08));
+    p.push(cyl(0.07, 2.1, '#ffc400', 0, 2.68, 0, 8, 0, Math.PI / 2));
   } else if (type === 'block') {
-    p.push(box(1.9, 2.4, 3.0, '#2d7dd2', 0, 1.2, 0));
-    for (const z of [-1.3, -0.45, 0.45, 1.3]) p.push(box(1.96, 2.3, 0.1, '#235fa0', 0, 1.2, z));
-    p.push(box(1.94, 0.12, 3.04, '#f4f4ee', 0, 2.1, 0));
-    p.push(box(1.0, 0.5, 0.04, '#ffc400', 0, 1.3, 1.52));
+    // A shipping container: rounded steel edges and ribbed sides.
+    p.push(rbox(1.9, 2.4, 3.0, '#2d7dd2', 0, 1.2, 0, 0, 0, 0, 0.1));
+    for (const z of [-1.3, -0.45, 0.45, 1.3]) p.push(rbox(1.96, 2.3, 0.1, '#235fa0', 0, 1.2, z, 0, 0, 0, 0.04));
+    p.push(rbox(1.94, 0.12, 3.04, '#f4f4ee', 0, 2.1, 0, 0, 0, 0, 0.05));
+    p.push(rbox(1.0, 0.5, 0.04, '#ffc400', 0, 1.3, 1.52, 0, 0, 0, 0.02));
   } else if (type === 'gap') {
     p.push(box(2.0, 0.03, 2.0, '#0b2c40', 0, 0.012, 0));          // dark hole over the water
     p.push(box(2.0, 0.02, 1.6, '#1a5f80', 0, 0.02, 0));           // glint of water below
@@ -58,10 +60,14 @@ function obstacleGeometry(type) {
     }
     for (const s of [-1, 1]) p.push(box(2.0, 0.05, 0.08, '#ffc400', 0, 0.03, s * 1.05)); // hazard edge
   } else if (type === 'snowball') {
-    const ball = new THREE.IcosahedronGeometry(0.95, 1);       // faceted, matches the blocky look
-    const c = new THREE.Color('#f4f8fb'), c2 = new THREE.Color('#c9d8e4');
-    const n = ball.attributes.position.count, col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { const k = Math.floor(i / 3) % 4 === 0 ? c2 : c; col.set([k.r, k.g, k.b], i * 3); }
+    // A smooth snowball with patches of packed blue-grey snow.
+    const ball = new THREE.SphereGeometry(0.95, 16, 12);
+    const c = new THREE.Color('#f4f8fb'), c2 = new THREE.Color('#c9d8e4'), q = ball.attributes.position;
+    const col = new Float32Array(q.count * 3);
+    for (let i = 0; i < q.count; i++) {
+      const n = Math.sin(q.getX(i) * 4.1) * Math.sin(q.getY(i) * 3.7 + 1) * Math.sin(q.getZ(i) * 4.4 + 2);
+      const k = n > 0.18 ? c2 : c; col.set([k.r, k.g, k.b], i * 3);
+    }
     ball.setAttribute('color', new THREE.BufferAttribute(col, 3));
     ball.computeBoundingSphere();
     return ball;
@@ -129,13 +135,13 @@ function boltMeshes() {
     new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.45, depthWrite: false }));
   strip.position.set(0, 0.05, 1.5);
   const parts = [];
-  let x = 0;
+  const pts = [[0, 13, 0]];
   for (let i = 0; i < 7; i++) {
     const nx = (i % 2 ? 0.35 : -0.35) * (0.6 + (i % 3) * 0.2);
-    const y = 12 - i * 1.75;
-    parts.push(box(0.3, 1.9, 0.3, '#fffbe0', (x + nx) / 2, y - 0.9, 0, 0, 0, (nx - x) * 0.5));
-    x = nx;
+    pts.push([nx, 12 - i * 1.75 - 1.8, 0]);
   }
+  // A jagged glowing channel that thins toward the ground.
+  for (let i = 0; i < pts.length - 1; i++) parts.push(strut(pts[i], pts[i + 1], 0.16 - i * 0.012, '#fffbe0', 6, 0.17 - i * 0.012));
   const bolt = new THREE.Mesh(merged(parts), new THREE.MeshBasicMaterial({ color: '#fff6b0' }));
   const scorch = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.03, 14), new THREE.MeshBasicMaterial({ color: '#2a2018' }));
   scorch.position.y = 0.04;
@@ -146,18 +152,19 @@ function boltMeshes() {
 
 function craneMeshes() {
   const frame = merged([
-    ...[-1, 1].map((s) => box(0.3, CRANE.pivotY + 0.6, 0.3, '#ffc400', s * 4.2, (CRANE.pivotY + 0.6) / 2, 0)),
-    box(8.8, 0.4, 0.45, '#ffc400', 0, CRANE.pivotY + 0.4, 0),
-    box(8.8, 0.08, 0.5, '#2a2e36', 0, CRANE.pivotY + 0.62, 0),
-    ...[-3, -1.5, 0, 1.5, 3].map((x) => box(0.08, 0.38, 0.47, '#2a2e36', x, CRANE.pivotY + 0.4, 0)),
+    ...[-1, 1].map((s) => cyl(0.16, CRANE.pivotY + 0.6, '#ffc400', s * 4.2, (CRANE.pivotY + 0.6) / 2, 0, 10)),
+    ...[-1, 1].map((s) => blob(0.32, 0.1, 0.32, '#2a2e36', s * 4.2, 0.05, 0, 0, 0, 0, 10)),
+    rbox(8.8, 0.4, 0.45, '#ffc400', 0, CRANE.pivotY + 0.4, 0, 0, 0, 0, 0.12),
+    rbox(8.8, 0.08, 0.5, '#2a2e36', 0, CRANE.pivotY + 0.62, 0, 0, 0, 0, 0.03),
+    ...[-3, -1.5, 0, 1.5, 3].map((x) => rbox(0.08, 0.38, 0.47, '#2a2e36', x, CRANE.pivotY + 0.4, 0, 0, 0, 0, 0.03)),
   ]);
   const netH = CRANE.w / 2;
   const swing = merged([
-    box(0.06, CRANE.reach - netH - 0.1, 0.06, '#3a3a3a', 0, -(CRANE.reach - netH) / 2, 0),
-    box(0.25, 0.25, 0.25, '#2a2e36', 0, -(CRANE.reach - netH - 0.15), 0),
-    box(1.3, 1.3, 0.4, '#8b6a3e', 0, -CRANE.reach, 0),
-    ...[-0.4, 0, 0.4].map((x) => box(0.05, 1.34, 0.44, '#5a4426', x, -CRANE.reach, 0)),
-    ...[-0.4, 0, 0.4].map((y) => box(1.34, 0.05, 0.44, '#5a4426', 0, -CRANE.reach + y, 0)),
+    cyl(0.03, CRANE.reach - netH - 0.1, '#3a3a3a', 0, -(CRANE.reach - netH) / 2, 0, 6),
+    blob(0.15, 0.15, 0.15, '#2a2e36', 0, -(CRANE.reach - netH - 0.15), 0, 0, 0, 0, 8),
+    rbox(1.3, 1.3, 0.4, '#8b6a3e', 0, -CRANE.reach, 0, 0, 0, 0, 0.08),
+    ...[-0.4, 0, 0.4].map((x) => rbox(0.05, 1.34, 0.44, '#5a4426', x, -CRANE.reach, 0, 0, 0, 0, 0.02)),
+    ...[-0.4, 0, 0.4].map((y) => rbox(1.34, 0.05, 0.44, '#5a4426', 0, -CRANE.reach + y, 0, 0, 0, 0, 0.02)),
   ]);
   const g = new THREE.Group();
   g.add(new THREE.Mesh(frame, vcMaterial));
@@ -190,15 +197,14 @@ const BEACON_LAMP = new THREE.MeshBasicMaterial({ color: '#ff2a1a' });
 
 function shipMeshes(markerMat) {
   // Bow points to +X; the group is turned around for ships coming from the right.
+  const turn = (geo, x, y, z) => geo.rotateY(-Math.PI / 2).translate(x, y, z);
   const boat = merged([
-    box(5.2, 2.3, 2.6, '#c8322b', -2.6, -0.05, 0),
-    box(5.25, 0.35, 2.64, '#f4f4ee', -2.6, 0.75, 0),
-    box(1.9, 2.3, 1.9, '#c8322b', 0, -0.05, 0, 0, Math.PI / 4),
-    box(1.95, 0.35, 1.95, '#f4f4ee', 0, 0.75, 0, 0, Math.PI / 4),
-    box(5.4, 0.12, 2.5, '#6b4a2b', -2.4, 1.12, 0),                   // deck
-    box(2.2, 1.6, 2.0, '#f4f4ee', -4.0, 1.95, 0),                    // cabin
-    box(2.25, 0.35, 2.05, '#1b2a44', -4.0, 2.2, 0),                  // windows
-    cyl(0.28, 1.2, '#2a2e36', -4.6, 3.2, 0, 8),                      // funnel
+    turn(hull(8.2, 2.7, 2.3, '#c8322b', 0, 0, 0, { bow: 0.66 }), -2.0, 1.1, 0),      // red hull, deck at 1.1
+    turn(hull(8.3, 2.78, 0.38, '#f4f4ee', 0, 0, 0, { bow: 0.66 }), -2.0, 1.2, 0),    // white sheer line
+    rbox(5.4, 0.12, 2.3, '#6b4a2b', -2.6, 1.16, 0, 0, 0, 0, 0.05),                    // deck
+    rbox(2.2, 1.6, 2.0, '#f4f4ee', -4.0, 1.95, 0, 0, 0, 0, 0.25),                     // cabin
+    rbox(2.25, 0.35, 2.05, '#1b2a44', -4.0, 2.2, 0, 0, 0, 0, 0.12),                   // windows
+    cyl(0.28, 1.2, '#2a2e36', -4.6, 3.2, 0, 10),                                      // funnel
   ]);
   const g = new THREE.Group();
   const boatMesh = new THREE.Mesh(boat, vcMaterial);
@@ -213,7 +219,7 @@ function shipMeshes(markerMat) {
     strip.position.set(0, 0.04, 2.5);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.4), markerMat);
     sign.position.set(0, 4.1, 0);
-    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.9, 0.1), BEACON_POLE);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.9, 8), BEACON_POLE);
     pole.position.set(0, 1.45, -0.05);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 8), BEACON_LAMP);
     lamp.position.set(0, 5.6, 0);
@@ -241,15 +247,16 @@ function pickupMesh(type) {
   const c = POWERS[type].color;
   const parts = [];
   if (type === 'speed') {
-    parts.push(cone(0.3, 0.55, c, 0, 0.18, 0, 4), box(0.2, 0.45, 0.12, c, 0, -0.25, 0));
+    parts.push(cone(0.3, 0.5, c, 0, 0.2, 0, 14), cyl(0.11, 0.45, c, 0, -0.22, 0, 10), blob(0.11, 0.05, 0.11, c, 0, -0.45, 0, 0, 0, 0, 8));
   } else if (type === 'shield') {
-    parts.push(cyl(0.42, 0.12, c, 0, 0, 0, 6, Math.PI / 2), cyl(0.28, 0.14, '#cfefff', 0, 0, 0, 6, Math.PI / 2));
+    parts.push(blob(0.42, 0.42, 0.08, c, 0, 0, 0, 0, 0, 0, 14), blob(0.27, 0.27, 0.1, '#cfefff', 0, 0, 0, 0, 0, 0, 12));
   } else if (type === 'magnet') {
-    parts.push(box(0.16, 0.55, 0.16, c, -0.24, 0.05, 0), box(0.16, 0.55, 0.16, c, 0.24, 0.05, 0),
-      box(0.64, 0.16, 0.16, c, 0, -0.26, 0),
-      box(0.16, 0.14, 0.17, '#d9dde3', -0.24, 0.36, 0), box(0.16, 0.14, 0.17, '#d9dde3', 0.24, 0.36, 0));
+    // A horseshoe magnet with silver poles.
+    parts.push(tube([[-0.24, 0.32, 0], [-0.24, -0.12, 0], [0, -0.34, 0], [0.24, -0.12, 0], [0.24, 0.32, 0]], [0.09, 0.1, 0.1, 0.1, 0.09], c, { radial: 8, steps: 12 }),
+      cyl(0.1, 0.14, '#d9dde3', -0.24, 0.38, 0, 10), cyl(0.1, 0.14, '#d9dde3', 0.24, 0.38, 0, 10));
   } else {
-    parts.push(box(0.5, 0.5, 0.14, c, 0, 0, 0, 0, 0, Math.PI / 4), box(0.2, 0.2, 0.16, '#fff3c4', 0, 0, 0, 0, 0, Math.PI / 4));
+    // A gold star coin.
+    parts.push(cyl(0.34, 0.12, c, 0, 0, 0, 20, Math.PI / 2), cyl(0.22, 0.14, '#fff3c4', 0, 0, 0, 20, Math.PI / 2));
   }
   const g = new THREE.Group();
   g.add(new THREE.Mesh(merged(parts), vcMaterial));

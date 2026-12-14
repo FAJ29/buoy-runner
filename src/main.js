@@ -17,7 +17,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
-import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals } from './ride.js';
+import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow } from './ride.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -185,7 +185,7 @@ const weather = new Weather(scene, camera, world);
 atmosphere.update(TOD_FIXED ?? 0, weather, 0);
 resize();
 const spawner = new Spawner(scene, quality, particles);
-const spray = new Particles(scene, 200);
+const spray = new Particles(scene, 200, { round: true });
 const scenery = new Scenery(scene, spray, water, (big) => {
   later(1, () => audio.splash(big));
   if (big) { g.shake = Math.max(g.shake, 0.3); later(2, () => buzz(30)); g.lens = Math.max(g.lens || 0, 0.7); g.heavyT = Math.max(g.heavyT || 0, 1.2); }
@@ -195,6 +195,7 @@ const jet = new JetSki(scene);
 const kraken = new Kraken(scene);
 // Rival gates: where the top run, the run just above yours and your own best ended (from the leaderboard).
 const rivals = new Rivals(scene);
+const flowFx = new Flow(scene);        // wind streaks on the walkway, current streaks under the sea
 let rivalRows = null;
 function fetchRivals() {
   if (!board.enabled()) return;
@@ -356,6 +357,7 @@ function newRun() {
   sparks.clear();
   spray.clear();
   scenery.reset();
+  flowFx.reset(); g.gust = 0; g.flowDir = 1;
   taps.reset();
   g.tapTips = g.mode === 'tutorial' ? { zap: 6, swing: true } : null;
   boss.reset(g.seed);
@@ -1557,6 +1559,10 @@ function update(rawDt) {
   atmosphere.under = g.diveA;
   water.mesh.position.y = WATER_Y + 9 * g.diveA;          // the surface closes over the walkway
   kraken.update(g.diveA, spawner.calm, player, g.real, rawDt);
+  // Wind or current you can see: it builds while the side warning shows and dies away after the shove.
+  const flowOn = g.state === 'playing' || g.state === 'dying' ? (g.curK >= 1000 || g.diveA > 0.5 ? 2 : g.curK >= 0 ? 1 : 0) : 0;
+  if (g.curWarn > 0) { g.flowDir = g.curDir || g.flowDir; g.gust = Math.min(1, (g.gust || 0) + rawDt * 2.5); } else g.gust = Math.max(0, (g.gust || 0) - rawDt * 1.1);
+  flowFx.update(dt, flowOn, g.flowDir || 1, g.gust, player.z, g.real);
   atmosphere.update(g.todStart + g.distance / DAY_LENGTH, weather, g.real);
   spawner.coinMat.emissiveIntensity = 1 + atmosphere.night * 1.6;
   world.update(dt, player.z, g.t);

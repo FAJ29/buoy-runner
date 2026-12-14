@@ -82,7 +82,9 @@ the checks keep scores humanly possible rather than cheat-proof.
 ### Look and feel
 
 - No work is left for the middle of a run: every obstacle is built, every shader is compiled and everything is drawn once off screen (at load, at every Play and when the app returns from the background), and scenery that is not near the bot is neither updated nor drawn. The "Show frame rate" setting also prints the worst frame of the last 3 seconds and the count of late frames (over 25 ms) in the run.
-- Living things have smooth bodies: the dolphins, the whale, the gulls, the jellyfish, the sea serpent, the kraken (head and arms), the surfer and the penguins are built from rounded shapes and swept tubes. Islands, palms, rocks and icebergs are rounded too. Machines and cargo keep their hard edges.
+- Living things have smooth bodies: the dolphins, the whale, the gulls, the jellyfish, the sea serpent, the kraken (head and arms), the surfer and the penguins are built from rounded shapes and swept tubes. Islands, palms, rocks and icebergs are rounded too, and machines are built like real steel: tubular rig legs and braces, a lattice derrick, curved hulls, filled sails, rounded container edges and tapered turbine blades.
+- Cross wind and underwater current are visible: streaks blow across the walkway and build up before each gust; under the sea they drift and weave. Spray and bubbles are round drops.
+- Scenery draws only the copies near the bot, which halved the triangle count.
 - HDR rendering with bloom and tone mapping, an animated sea, a sky that follows the time of day, and real-time shadows (also on phones).
 - Glowing sparks, camera banking in the bends, a camera swoop at each 500 m milestone, and a slow-motion crash.
 - Taps you can feel on iPhone (the "Vibration and taps" setting) and vibration on Android.
