@@ -697,7 +697,9 @@ const setHidden = (el, key, v) => { if (hudCache[key] !== v) { hudCache[key] = v
 function hud(force) {
   if (force) showTarget();
   if (force) for (const k in hudCache) delete hudCache[k];
+  if (force) g.hudWake = g.real;
   setText('score', String(Math.floor(g.score)));
+  if (hudCache.coins !== String(g.coins)) g.hudWake = g.real;      // a coin wakes the HUD up
   setText('coins', String(g.coins));
   setText('dist', Math.floor(g.distance) + ' m');
   if (g.mode === 'challenge' && challenge) setText('target', g.score > challenge.score ? 'Beaten!' : String(challenge.score));
@@ -711,6 +713,9 @@ function hud(force) {
     setHidden(r.row, 'h:' + k, !(left > 0));
     if (left > 0) setWidth(r.fill, 'w:' + k, Math.min(100, 100 * left / g.powerMax[k]).toFixed(0) + '%');
   }
+  // Slim HUD: after a few quiet seconds in a run it fades back so the sea fills the screen.
+  const calm = g.state === 'playing' && g.real - (g.hudWake || 0) > 2.5;
+  if (hudCache.calm !== calm) { hudCache.calm = calm; $('hud').classList.toggle('calm', calm); }
 }
 let toastTimer = 0;
 function toast(text, secs = 2.2) {

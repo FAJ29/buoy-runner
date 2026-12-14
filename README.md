@@ -89,6 +89,7 @@ the checks keep scores humanly possible rather than cheat-proof.
 - Sound: every zone has its own background (surf on the coast, gusts in the wind park, machine hum on the oil field, thin wind and cracking ice, bubbles under the sea, a heartbeat inside the kraken). Under the sea and inside the kraken all sound is muffled. Obstacles are heard from their lane: ships and tsunamis horn from their side, things rush past left or right (best with headphones).
 - Camera: a lower chase view close behind the bot; the view widens as you get faster (more on the jet ski and with Speed); hits shake the camera smoothly and tilt it a little. Reduce motion in Settings turns the widening and the shake off.
 - The bot reacts: it turns to watch the whale, the kraken and the drone, looks towards a ship or tsunami horn, leans into the wind and the current, and rides the wave in a surf stance with its arms out.
+- Slim HUD: the score stays big; coins and distance are small with an icon; the mute and pause buttons are lighter. After a few quiet seconds in a run, everything but the score fades back, and a coin brings it back.
 - Cross wind and underwater current are visible: streaks blow across the walkway and build up before each gust; under the sea they drift and weave. Spray and bubbles are round drops.
 - Scenery draws only the copies near the bot, which halved the triangle count.
 - HDR rendering with bloom and tone mapping, an animated sea, a sky that follows the time of day, and real-time shadows (also on phones).
