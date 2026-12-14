@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#ff6a00">
+  <meta name="theme-color" content="#06172b">
   <meta name="description" content="Run the floating walkway: dodge, jump, slide and grab coins.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -33,6 +33,7 @@
   <link rel="apple-touch-startup-image" media="screen and (device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1620x2160.png">
   <link rel="apple-touch-startup-image" media="screen and (device-width: 834px) and (device-height: 1112px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1668x2224.png">
   <link rel="apple-touch-startup-image" media="screen and (device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1536x2048.png">
+  <link rel="preload" href="assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <script type="importmap">
     {
@@ -71,33 +72,32 @@
   </div>
 
   <div id="menu" class="screen">
-    <div class="panel wide">
-      <h1>Buoy Runner</h1>
-      <p class="sub">Run the floating walkway. Dodge, jump, slide, grab coins.</p>
-      <p class="bankline">🪙 <span id="menuBank">0</span> coins</p>
+    <header class="brand">
+      <h1>Buoy<br>Runner</h1>
+      <p class="brandline"><span class="coinchip"><i class="coin"></i><span id="menuBank">0</span></span><span class="bestchip">Best <span id="menuBest">0</span><span id="menuDiff" hidden></span></span></p>
+    </header>
+    <div class="panel wide sheet">
       <div id="challengeBox" class="challenge hidden">
         <strong>Challenge!</strong> <span id="challengeText"></span>
         <button id="challengeCancel" class="link">No thanks</button>
       </div>
-      <h2>Choose a skin</h2>
-      <div id="skins" class="skins"></div>
+      <div id="skins" class="skins" aria-label="Choose a skin"></div>
       <p id="menuMsg" class="menumsg"></p>
       <div id="diffs" hidden></div>
-      <div class="buttons">
-        <button id="playBtn" class="primary">Play</button>
-        <button id="shopBtn">Shop</button>
-        <button id="boardBtn" class="hidden">🌍 Leaderboard</button>
-        <button id="trophyBtn">Trophies<small id="trophyInfo"></small></button>
-        <button id="settingsBtn">Settings</button>
-        <button id="tutorialBtn">Tutorial</button>
-        <button id="installBtn" class="hidden">📲 Install app</button>
-        <button id="creditsBtn">Credits</button>
-      </div>
-      <h2>Missions</h2>
-      <ul id="menuMissions" class="missions"></ul>
-      <p class="best">Best score<span id="menuDiff" hidden></span>: <span id="menuBest">0</span></p>
-      <p class="help desktop-only">← → or A D: change lane · ↑ W Space: jump · ↓ S: slide · P or Esc: pause</p>
-      <p class="help touch-only">Swipe left or right to change lane, up to jump, down to slide.</p>
+      <button id="playBtn" class="primary play">Play</button>
+      <nav class="tiles">
+        <button id="shopBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l-1.3 11H5.3L4 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>Shop</button>
+        <button id="boardBtn" class="hidden"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Ranks</button>
+        <button id="trophyBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20h6"/></svg>Trophies<small id="trophyInfo"></small></button>
+        <button id="settingsBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
+      </nav>
+      <ul id="menuMissions" class="missions" aria-label="Missions"></ul>
+      <p class="links">
+        <button id="tutorialBtn" class="link">Tutorial</button>
+        <button id="installBtn" class="link hidden">Install app</button>
+        <button id="creditsBtn" class="link">Credits</button>
+      </p>
+      <p class="help desktop-only">← → or A D: change lane. ↑ W Space: jump. ↓ S: slide. P or Esc: pause.</p>
     </div>
   </div>
 
