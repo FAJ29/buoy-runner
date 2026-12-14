@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { diveAt } from './ride.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { blob, dome, tube, box, cyl, cone, merged, vcMaterial } from './geo.js';
+import { blob, dome, tube, rock, box, cyl, cone, merged, vcMaterial } from './geo.js';
 import { WATER_Y, WAVES, seaUniforms, seaMaterial } from './water.js';
 import { bendUniforms } from './bend.js';
 
@@ -138,48 +138,56 @@ function rigGeometry() {
 function icebergGeometry() {
   const W = '#f4fbff', B = '#bfe4f5';
   return merged([
-    box(6, 2.4, 5, B, 0, 0.3, 0, 0, 0.3), box(4.2, 3.2, 3.6, W, 0.4, 2.2, 0.2, 0, 0.7, 0.08), box(2.2, 2.8, 2.0, W, -0.3, 4.6, 0, 0.1, 0.2, -0.12),
-    box(2.6, 1.4, 2.4, B, -2.6, 0.5, 1.4, 0, 0.9),
+    rock(3.4, 1.7, 2.9, B, 0, 0.5, 0, 1, 0.3, 10), rock(2.3, 2.3, 2.0, W, 0.4, 2.3, 0.2, 2, 0.34, 10), rock(1.2, 1.9, 1.1, W, -0.3, 4.4, 0, 3, 0.3, 8),
+    rock(1.5, 0.9, 1.4, B, -2.6, 0.5, 1.4, 4, 0.3, 8),
   ]);
 }
 // A flat floe with a penguin on it.
 function floeGeometry() {
   const K = '#20242b', W = '#ffffff', O = '#ff9a2e';
   return merged([
-    box(3.6, 0.5, 3.0, '#f4fbff', 0, 0.05, 0, 0, 0.4), box(2.2, 0.4, 2.4, '#d9f0fa', 1.6, 0, 1.2, 0, 1.1),
-    box(0.5, 0.8, 0.42, K, 0, 0.75, 0), box(0.36, 0.56, 0.06, W, 0, 0.7, 0.22), box(0.4, 0.36, 0.38, K, 0, 1.3, 0),
-    box(0.16, 0.08, 0.2, O, 0, 1.26, 0.26), box(0.1, 0.5, 0.3, K, -0.3, 0.8, 0, 0, 0, 0.25), box(0.1, 0.5, 0.3, K, 0.3, 0.8, 0, 0, 0, -0.25),
-    box(0.18, 0.06, 0.3, O, -0.13, 0.33, 0.08), box(0.18, 0.06, 0.3, O, 0.13, 0.33, 0.08),
+    rock(2.1, 0.32, 1.8, '#f4fbff', 0, 0.05, 0, 5, 0.25, 10), rock(1.3, 0.26, 1.4, '#d9f0fa', 1.6, 0, 1.2, 6, 0.25, 8),
+    blob(0.27, 0.46, 0.24, K, 0, 0.78, 0, 0, 0, 0, 8), blob(0.2, 0.34, 0.12, W, 0, 0.74, 0.15, 0, 0, 0, 7), blob(0.2, 0.19, 0.2, K, 0, 1.3, 0, 0, 0, 0, 8),
+    cone(0.07, 0.2, O, 0, 1.28, 0.26, 6, Math.PI / 2), blob(0.05, 0.28, 0.14, K, -0.29, 0.8, 0, 0, 0, 0.25, 6), blob(0.05, 0.28, 0.14, K, 0.29, 0.8, 0, 0, 0, -0.25, 6),
+    blob(0.1, 0.04, 0.16, O, -0.13, 0.34, 0.08, 0, 0, 0, 6), blob(0.1, 0.04, 0.16, O, 0.13, 0.34, 0.08, 0, 0, 0, 6),
   ]);
 }
 
 // Sandy island with palms.
 function islandGeometry() {
   const S = '#ecd9a0', T = '#8a5a2b', G = '#2fa35a', G2 = '#3cbf6c';
-  const p = [cyl(10, 1.4, S, 0, 0.2, 0, 12), cyl(6.5, 1.2, '#f3e3b3', 0.8, 1.2, -0.5, 10), box(3, 1.2, 2.4, '#8d99a6', -5.5, 1.1, 3, 0, 0.5), box(1.8, 0.9, 1.6, '#7d858e', -3.8, 1.0, 4.6, 0, 1.1)];
+  const p = [rock(10.5, 1.5, 10, S, 0, 0.1, 0, 7, 0.12, 14), rock(6.5, 1.5, 6, '#f3e3b3', 0.8, 0.9, -0.5, 8, 0.14, 12),
+    rock(1.9, 1.1, 1.5, '#8d99a6', -5.5, 1.1, 3, 9, 0.3, 8), rock(1.1, 0.8, 1.0, '#7d858e', -3.8, 1.0, 4.6, 10, 0.3, 8)];
   for (const [x, z, h, lean] of [[1.5, -1, 6.5, 0.14], [-1.8, 1.2, 5.2, -0.2], [3.6, 1.8, 4.4, 0.25]]) {
-    for (let i = 0; i < 4; i++) p.push(box(0.5, h / 4 + 0.1, 0.5, T, x + Math.sin(lean) * (i + 0.5) * h / 4, 1.8 + (i + 0.5) * h / 4, z, 0, 0, -lean));
     const tx = x + Math.sin(lean) * h, ty = 1.8 + h;
-    for (let a = 0; a < 6; a++) p.push(box(3.2, 0.16, 0.8, a % 2 ? G : G2, tx + Math.cos(a * 1.05) * 1.4, ty - 0.15, z + Math.sin(a * 1.05) * 1.4, 0, -a * 1.05, -0.35));
+    // The trunk bows toward its lean, as palms do.
+    p.push(tube([[x, 1.4, z], [x + (tx - x) * 0.2, 1.8 + h * 0.4, z], [x + (tx - x) * 0.62, 1.8 + h * 0.78, z], [tx, ty, z]], [0.36, 0.3, 0.25, 0.2], T, { radial: 6, steps: 6 }));
+    for (let a = 0; a < 6; a++) {
+      const c = Math.cos(a * 1.05), d = Math.sin(a * 1.05), col = a % 2 ? G : G2;
+      p.push(tube([[tx, ty - 0.1, z], [tx + c * 1.2, ty + 0.45, z + d * 1.2], [tx + c * 2.4, ty + 0.1, z + d * 2.4], [tx + c * 3.2, ty - 0.9, z + d * 3.2]], [0.12, 0.42, 0.34, 0.03], col, { radial: 4, steps: 4, flat: 0.2, side: [0, 1, 0] }));
+    }
+    p.push(blob(0.2, 0.2, 0.2, '#6b4420', tx + 0.25, ty - 0.3, z + 0.1, 0, 0, 0, 6), blob(0.2, 0.2, 0.2, '#6b4420', tx - 0.2, ty - 0.32, z - 0.15, 0, 0, 0, 6));
   }
   return merged(p);
 }
 // Rocky islet with a striped lighthouse.
 function lighthouseGeometry() {
   const R = '#7d858e', W = '#f4f4ee', D = '#d83a2e';
-  const p = [cyl(7, 2.2, R, 0, 0.3, 0, 9), box(5, 2, 4, '#6b737c', 3, 1.2, -2, 0, 0.6), cyl(4, 1.6, '#8d99a6', -1, 2, 1, 8)];
+  const p = [rock(7.4, 2.3, 7, R, 0, 0.2, 0, 11, 0.3, 12), rock(3.2, 1.7, 2.6, '#6b737c', 3, 1.2, -2, 12, 0.32, 8), rock(4.2, 1.5, 4, '#8d99a6', -1, 1.9, 1, 13, 0.24, 10)];
   for (let i = 0; i < 5; i++) p.push(cyl(1.5 - i * 0.12, 2.4, i % 2 ? D : W, -1, 4 + i * 2.4, 1, 10));
   p.push(cyl(1.7, 0.3, '#2a2e36', -1, 15, 1, 10), cyl(0.9, 1.4, '#ffe08a', -1, 15.8, 1, 8), cyl(1.4, 0.5, D, -1, 16.7, 1, 8));
   return merged(p);
 }
-// A surfer, nose toward -Z, standing at the origin.
+// A surfer, nose toward -Z, standing at the origin: knees bent, arms out for balance.
 function surferGeometry() {
-  const K = '#f0c39a', W1 = '#ff6a00', W2 = '#1d4f9e';
+  const K = '#f0c39a', W1 = '#ff6a00', W2 = '#1d4f9e', o = { radial: 5, steps: 4 };
   return merged([
-    box(0.6, 0.1, 2.3, '#f4f4ee', 0, 0.05, 0), box(0.6, 0.11, 0.4, W1, 0, 0.055, -0.6),
-    box(0.2, 0.55, 0.22, W2, 0, 0.4, -0.35, 0.25), box(0.2, 0.55, 0.22, W2, 0, 0.4, 0.35, -0.25),
-    box(0.34, 0.6, 0.5, W1, 0, 0.95, 0), box(0.3, 0.3, 0.3, K, 0, 1.42, -0.03),
-    box(0.14, 0.14, 0.6, K, 0, 1.1, -0.5), box(0.14, 0.14, 0.6, K, 0, 1.1, 0.5),
+    blob(0.3, 0.05, 1.18, '#f4f4ee', 0, 0.05, 0, 0, 0, 0, 10), blob(0.27, 0.055, 0.26, W1, 0, 0.055, -0.62, 0, 0, 0, 6),
+    tube([[0, 0.1, -0.42], [0.04, 0.4, -0.36], [0, 0.72, -0.14]], [0.08, 0.1, 0.12], W2, o),
+    tube([[0, 0.1, 0.42], [0.04, 0.4, 0.34], [0, 0.72, 0.14]], [0.08, 0.1, 0.12], W2, o),
+    blob(0.19, 0.33, 0.2, W1, 0, 0.98, 0, 0, 0, 0, 8), blob(0.16, 0.17, 0.16, K, 0, 1.45, -0.03, 0, 0, 0, 8), dome(0.165, 0.15, 0.17, '#5b3a1e', 0, 1.47, -0.01, 8),
+    tube([[0, 1.18, -0.16], [0, 1.12, -0.5], [0, 1.2, -0.8]], [0.07, 0.06, 0.05], K, { radial: 5, steps: 4, side: [0, 1, 0] }),
+    tube([[0, 1.18, 0.16], [0, 1.1, 0.5], [0, 1.02, 0.78]], [0.07, 0.06, 0.05], K, { radial: 5, steps: 4, side: [0, 1, 0] }),
   ]);
 }
 // A breaking wave as one smooth surface: a gentle back, a crest, a lip that curls over and a hollow

@@ -62,8 +62,8 @@ export const dome = (rx, ry, rz, color, x = 0, y = 0, z = 0, seg = 12) => {
 };
 
 // A tube through pts ([x, y, z] each) whose radius follows radii (spread evenly along the path).
-// flat squeezes the cross-section sideways (1 = round). Both ends close to a point.
-export function tube(pts, radii, color, { radial = 8, steps = 12, flat = 1 } = {}) {
+// flat squeezes the cross-section along `side` (1 = round). Both ends close to a point.
+export function tube(pts, radii, color, { radial = 8, steps = 12, flat = 1, side = [0, 0, 1] } = {}) {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
   const rAt = (u) => {
     const f = u * (radii.length - 1), i = Math.min(radii.length - 2, Math.floor(f)), k = f - i;
@@ -71,7 +71,7 @@ export function tube(pts, radii, color, { radial = 8, steps = 12, flat = 1 } = {
   };
   const pos = [], uv = [], idx = [];
   const T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), P = new THREE.Vector3();
-  const ref = new THREE.Vector3(0, 0, 1);
+  const ref = new THREE.Vector3(side[0], side[1], side[2]);
   for (let s = 0; s <= steps; s++) {
     const u = s / steps;
     curve.getPoint(u, P); curve.getTangent(u, T);
@@ -98,3 +98,18 @@ export function tube(pts, radii, color, { radial = 8, steps = 12, flat = 1 } = {
   g.computeVertexNormals();
   return paint(g, color);
 }
+
+// A lumpy boulder: an ellipsoid whose surface moves in and out in slow bumps (rough 0..0.4).
+// For rock, ice and sand. seed gives each one its own shape.
+export const rock = (rx, ry, rz, color, x = 0, y = 0, z = 0, seed = 1, rough = 0.22, seg = 12) => {
+  const g = new THREE.SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.7)));
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const a = p.getX(i), b = p.getY(i), c = p.getZ(i);
+    const n = Math.sin(a * 2.3 + seed) * Math.cos(b * 2.9 + seed * 1.7) + Math.sin(c * 3.1 + seed * 0.6 + a * 1.4) * 0.6;
+    const k = 1 + n * rough * 0.6;
+    p.setXYZ(i, a * k, b * k, c * k);
+  }
+  g.scale(rx, ry, rz);
+  return place(g, color, x, y, z);
+};
