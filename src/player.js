@@ -154,6 +154,10 @@ export class Player {
     this.rollA = 0;
     this.jumps = 0;
     this.glanceIn = 9 + Math.random() * 6;
+    // Reactions the game sets each frame: what to look at (world x, z, seconds left), wind and surf.
+    this.look = { on: 0, x: 0, z: 0 };
+    this.react = { wind: 0, surf: 0 };
+    this.lookK = 0;
     if (this.visorBar) this.visorBar.o.visible = true;
     this._updateBox();
   }
@@ -280,6 +284,18 @@ export class Player {
       p.tilt = laneOff * -0.2;                            // lean into lane changes
       if (this.grounded && !(this.sliding > 0)) { p.liftL += Math.max(0, laneOff) * 0.45; p.liftR += Math.max(0, -laneOff) * 0.45; }   // outside arm swings out
       p.yaw = laneOff * -0.18;
+      const r = this.react;
+      if (mode === 'run' && this.grounded && !(this.sliding > 0)) {
+        const w = r.surf;
+        if (w > 0.02) {
+          // Riding the wave: surf stance, knees bent, arms out for balance, swaying with the crest.
+          p.liftL += (1.05 + Math.sin(t * 2.3) * 0.12 - p.liftL) * w; p.liftR += (1.05 - Math.sin(t * 2.3) * 0.12 - p.liftR) * w;
+          p.swingL *= 1 - w; p.swingR *= 1 - w;
+          p.legL = p.legL * (1 - w) - 0.4 * w; p.legR = p.legR * (1 - w) - 0.2 * w;
+          p.tilt += Math.sin(t * 1.7) * 0.14 * w; p.yaw += 0.45 * w; p.bob *= 1 - w; p.lean += 0.08 * w;
+        }
+        p.tilt += r.wind * 0.22;                          // lean into the wind (or the current)
+      }
     } else if (mode === 'dizzy') {
       p.tilt = Math.sin(t * 4.2) * 0.16;
       p.lean = Math.cos(t * 3.1) * 0.08;
@@ -331,6 +347,13 @@ export class Player {
         p.yaw *= 1 - Math.sin(Math.PI * u);              // turn to face the camera while waving
       }
     }
+    // Turn the visor towards something worth seeing (a whale, the kraken, the drone, a ship's horn).
+    this.lookK = damp(this.lookK, this.look.on > 0 && !this.act && mode === 'run' && !(this.sliding > 0) ? 1 : 0, 6, dt);
+    if (this.lookK > 0.01) {
+      const ahead = this.z - this.look.z, dx = this.look.x - this.x;
+      p.yaw += clamp(-Math.atan2(dx, Math.max(ahead, 2)), -1.1, 1.1) * this.lookK;
+    }
+    this.look.on = Math.max(0, this.look.on - dt);
     const yawTarget = p.yaw;
 
     const k = 18;

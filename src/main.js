@@ -266,7 +266,7 @@ function onTap(x, y) {
 }
 spawner.makeWave = () => new THREE.Mesh(scenery.waveGeo, scenery.waveMat);
 const boss = new Boss(scene, spawner, sparks, {
-  warn() { toast(touch ? '⚠ Rogue drone! Tap its crates to send them back' : '⚠ Rogue drone! Click its crates to send them back', 2.8); audio.horn(); buzz([40, 60, 40]); $('bossBar').classList.remove('hidden'); },
+  warn() { toast(touch ? '⚠ Rogue drone! Tap its crates to send them back' : '⚠ Rogue drone! Click its crates to send them back', 2.8); audio.horn(); buzz([40, 60, 40]); $('bossBar').classList.remove('hidden'); watchObj(boss.root, 1.8); },
   drop() { audio.lane(); },
   down(reward) {
     g.coins += reward; g.bosses++;
@@ -338,7 +338,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -571,6 +571,7 @@ function diveEvents(dt) {
     g.lens = 1; g.heavyT = 1.5;
     later(1, () => audio.splash(true));
     toast(touch ? '🐙 The kraken! Tap its arms to send them back' : '🐙 The kraken! Click its arms to send them back', 3);
+    watchObj(kraken.root, 2.2);
   } else if (k < 0 && g.diveK >= 0) {
     g.diveK = -1;
     const beaten = spawner.calm;
@@ -615,6 +616,23 @@ function gutEvents() {
     buzz([40, 30, 40]);
     toast(`Spat out! +${GUT.reward} coins`, 2.6);
   }
+}
+
+// The bot reacts to the world: it watches creatures and warnings, leans into the wind, surfs the wave.
+const _lookV = new THREE.Vector3();
+function watchObj(obj, secs) { g.lookObj = obj; g.lookUntil = g.real + secs; }
+function watchSide(side, secs) { g.lookObj = null; g.lookSide = side; g.lookUntil = g.real + secs; }
+function botReacts() {
+  const r = player.react;
+  r.surf = g.rideA || 0;
+  r.wind = g.curK >= 0 ? (g.flowDir || 0) * (g.gust || 0) : 0;
+  if (!(g.real < g.lookUntil)) return;
+  if (g.lookObj) {
+    if (!g.lookObj.visible) { g.lookUntil = 0; return; }
+    g.lookObj.getWorldPosition(_lookV);
+    player.look.x = _lookV.x; player.look.z = _lookV.z;
+  } else { player.look.x = g.lookSide * 9; player.look.z = player.z - 8; }
+  player.look.on = 0.15;
 }
 
 function gameOver() {
@@ -1033,8 +1051,9 @@ const events = {
     audio.near();
     if (!player.act) player.play('look', { side });
   },
-  tentacleWarn() {
+  tentacleWarn(o) {
     if (!g.krakenSeen) { g.krakenSeen = true; toast('🐙 Something is awake down there…', 2.6); }
+    watchSide(o.side, 1.0);
   },
   pass(o, dx) {
     if (g.real - (g.passT || 0) < 0.15) return;
@@ -1061,11 +1080,13 @@ const events = {
   },
   shipWarn(o) {
     audio.horn(o.side * 0.7);
+    watchSide(o.side, 1.2);
     toast('⚠ Ship incoming! Watch the red lanes', 1.8);
     edgeWarn(o.side);
   },
   tsunamiWarn(o) {
     audio.horn(o.side * 0.7);
+    watchSide(o.side, 1.2);
     toast('🌊 Tsunami! It will smash the red lanes', 2.0);
     g.heavyT = Math.max(g.heavyT || 0, 2.5);           // the wave rears up close to the camera
     edgeWarn(o.side);
@@ -1487,6 +1508,7 @@ function update(rawDt) {
     const gate = rivals.update(player.z);
     if (gate) { toast(gate.me ? '⭐ Past your own best distance!' : `🏁 You passed ${gate.name} (#${gate.rank})!`, 2.4); audio.newBest(); addFlow(); }
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
+    botReacts();
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
       audio.land();
       g.camDip = 0.14;
@@ -1529,11 +1551,11 @@ function update(rawDt) {
         audio.milestone();
         if (g.diveA > 0 || g.gutA > 0) { /* no whale under the sea or inside the kraken */ }
         else if (!settings.reduceMotion && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
-        else { scenery.breach('side', player.z, g.speed); audio.whale(); }
+        else { scenery.breach('side', player.z, g.speed); audio.whale(); watchObj(scenery.whale, 2.4); }
         g.nextMilestone += MILESTONE_EVERY;
       }
       if (g.swoopPending && !g.swoop) {
-        if (g.real > g.swoopPending) { g.swoopPending = 0; scenery.breach('side', player.z, g.speed); audio.whale(); }   // no safe moment for the swoop: the whale still shows up
+        if (g.real > g.swoopPending) { g.swoopPending = 0; scenery.breach('side', player.z, g.speed); audio.whale(); watchObj(scenery.whale, 2.4); }   // no safe moment for the swoop: the whale still shows up
         else if (spawner.clearAhead(player.z, g.speed, 2)) {
           g.swoop = { t: 0, dur: 1.9 }; g.swoopPending = 0; g.swoops++;
           scenery.breach('cross', player.z + 7, g.speed);      // the whale leaps over the walkway right behind the bot
