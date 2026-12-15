@@ -321,13 +321,14 @@ function quietZone(d) {
   return d > m - 8 && d < m + 2.6 * speedAt(diff(), m) + 6;
 }
 
-const SCREENS = ['loading', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'];
+const SCREENS = ['loading', 'welcome', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying', 'revive'].includes(g.state));
 }
 function setState(s, screen) {
   g.state = s;
+  g.gate = false;          // any real screen change ends the welcome gate
   show(screen);
   if (typeof showUpdate === 'function') showUpdate();
   pwa.keepAwake(s === 'intro' || s === 'playing');    // no screen dimming mid-run
@@ -873,6 +874,7 @@ updateMute();
 
 // ---------- input ----------
 function onInput(action, src, px = -1, py = -1) {
+  if (g.gate) { if (src !== 'swipe') passGate(); return; }
   if (action === 'tap') { if (g.state === 'playing' && $('confirm').classList.contains('hidden')) onTap(src === 'key' ? -1 : px, py); return; }
   // Swipes steer the bot only during a run; on menus a stray swipe or scroll does nothing.
   if (src === 'swipe' && !['intro', 'playing'].includes(g.state)) return;
@@ -906,8 +908,20 @@ function onInput(action, src, px = -1, py = -1) {
   }
 }
 bindInput(onInput);
-// Browsers only allow sound after a user gesture.
-for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, () => audio.unlock(), { passive: true });
+// Browsers only allow sound after a user gesture. Touch browsers count touchend/pointerup/click
+// as the gesture, not pointerdown, so listen to all of them; unlock() also resumes a context that
+// iOS set to 'interrupted' (a call, or the app in the background).
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(ev, () => audio.unlock(), { passive: true, capture: true });
+// The welcome gate: its tap opens the sound, then the menu (music already playing) shows.
+function passGate() {
+  if (!g.gate) return;
+  audio.unlock();
+  g.gate = false;
+  show('menu');
+  refreshMenu();
+  runShortcut();
+}
+$('welcome').addEventListener('click', passGate);
 canvas.addEventListener('pointerdown', () => { if (g.state === 'intro') endIntro(); });  // a tap skips the intro
 
 $('playBtn').onclick = () => startRun(challenge ? 'challenge' : 'normal');
@@ -991,7 +1005,7 @@ $('settingsBack').onclick = closeSettings;
 $('backBtn').onclick = toMenu;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pause(true); audio.setPaused(true); }
-  else if (g.state !== 'paused') audio.setPaused(false);
+  else if (g.state !== 'paused') audio.setPaused(false);   // if iOS refuses without a tap, the next tap resumes it
   if (!document.hidden) warmAll();
 });
 
@@ -1769,6 +1783,8 @@ new GLTFLoader().load(
     applyCosmetics();
     fetchRivals();
     toMenu();
+    // Sound is still locked (no tap while loading): show the welcome gate over the menu scene.
+    if (!audio.running) { g.gate = true; show('welcome'); }
     updateBadge();
     runShortcut();
     snapCamera = true;
@@ -1845,7 +1861,7 @@ if (startParam) {
 }
 function runShortcut() {
   const m = { play: 'normal', daily: 'normal', tutorial: 'tutorial' }[startParam];
-  if (m && g.state === 'menu') startRun(m);
+  if (m && g.state === 'menu' && !g.gate) startRun(m);
 }
 
 // Version line in Settings: the code that is running, and the offline copy the service worker holds.

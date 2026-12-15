@@ -51,6 +51,15 @@
     <div class="panel"><h1>Buoy Runner</h1><p id="loadText">Loading…</p></div>
   </div>
 
+  <!-- Welcome gate: phones keep all sound off until the first tap, so the first tap is this one. -->
+  <div id="welcome" class="screen" role="button" tabindex="0" aria-label="Tap to start">
+    <header class="brand"><h1>Buoy<br>Runner</h1></header>
+    <div class="gate">
+      <span class="gatepill">Tap to start</span>
+      <span class="gatenote"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>Sound on</span>
+    </div>
+  </div>
+
   <div id="hud" class="hidden">
     <div class="hud-top">
       <div class="stat"><span class="label">Score</span><span id="score">0</span><span id="mult" class="mult hidden">×2</span><span id="lifeBadge" class="lifebadge hidden" title="Life ring: one free crash">🛟</span></div>

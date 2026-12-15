@@ -68,6 +68,18 @@ button.link { background: none; padding: 6px 8px; font-size: 14px; font-weight: 
 @media (hover: hover) { button:hover { filter: brightness(1.12); } button.link:hover { color: var(--foam); } }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } button:active { transform: none; } }
 
+/* ---------- welcome gate (first tap opens the sound) ---------- */
+#welcome.screen { background: linear-gradient(to top, rgba(6, 23, 43, 0.55), rgba(6, 23, 43, 0) 45%); align-items: flex-end; padding: 0 20px max(34px, calc(env(safe-area-inset-bottom) + 22px)); cursor: pointer; touch-action: manipulation; }
+.gate { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; pointer-events: none; }
+.gatepill {
+  background: var(--buoy); color: #fff; border-radius: 999px; padding: 15px 40px; font-size: 24px; font-weight: 800; font-stretch: 75%;
+  letter-spacing: 0.01em; box-shadow: 0 6px 18px rgba(255, 106, 0, 0.35); animation: gatepulse 1.6s ease-in-out infinite;
+}
+.gatenote { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--foam); text-shadow: var(--shade); }
+.gatenote .ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes gatepulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+@media (prefers-reduced-motion: reduce) { .gatepill { animation: none; } }
+
 /* ---------- start screen ---------- */
 #menu.screen { background: none; align-items: stretch; justify-content: flex-start; padding: 0; }
 .brand {

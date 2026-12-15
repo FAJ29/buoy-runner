@@ -38,7 +38,13 @@ export class GameAudio {
     this.lastCoin = 0;
   }
 
+  // True once the browser lets sound play (after the first tap).
+  get running() { return !!this.ctx && this.ctx.state === 'running'; }
+
   unlock() {
+    // iOS: Web Audio follows the ring/silent switch unless the page says it is media playback
+    // (Safari 17+). Without this, a phone on silent stays quiet even after the first tap.
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) { /* older Safari */ }
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
