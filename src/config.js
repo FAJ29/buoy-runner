@@ -2,7 +2,7 @@
 // The player runs toward -Z; lane 0 is on the left of the screen.
 
 // Shown in Settings. Keep in step with VERSION in sw.js.
-export const APP_VERSION = 'v66';
+export const APP_VERSION = 'v67';
 
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
@@ -59,6 +59,8 @@ export const HIT = {
   turbine: { hw: 3.4, y0: 0, y1: 0.68, hd: 0.36 },  // inside the kraken: a swallowed wind turbine tower lies across the bridge: jump
   solar: { hw: 3.4, y0: 1.05, y1: 3.0, hd: 0.5 },   // inside the kraken: a torn floating-solar raft hangs across the bridge: slide under
   rig: { hw: 0.95, y0: 0, y1: 4.2, hd: 0.55 },      // inside the kraken: a bent oil-rig leg stands in one lane: dodge
+  pile: { hw: 0.8, y0: 0, y1: 4.4, hd: 0.5 },       // under the jetty: a cluster of old piles, dodge
+  stack: { hw: 0.95, y0: 0, y1: 2.35, hd: 6.1 },    // a 40-foot container with a roof to run on: from the deck, dodge
   log: { hw: 0.95, y0: 0, y1: 0.6, hd: 0.3 },       // wave ride: driftwood, jump
   buoy: { hw: 0.7, y0: 0, y1: 2.6, hd: 0.6 },       // wave ride: a mooring buoy that broke loose, dodge
   wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane

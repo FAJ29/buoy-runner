@@ -9,7 +9,7 @@ import { bendObject } from './bend.js';
 
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 18, gate: 14, block: 16, gap: 12, barrel: 5, crane: 2, ship: 2, gull: 12, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 5, solar: 5, rig: 8, log: 12, buoy: 12 };
+const POOL = { barrier: 18, gate: 14, block: 16, gap: 12, barrel: 5, crane: 2, ship: 2, gull: 12, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 5, solar: 5, rig: 8, log: 12, buoy: 12, pile: 8, stack: 24 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;
 const ACID_STRIKE = 1.3;   // seconds before you reach it that the geyser bursts   // seconds before you reach it that the bolt lands
@@ -46,6 +46,18 @@ function obstacleGeometry(type) {
       p.push(box(0.42, 0.06, l, '#a8743f', x, 0.035, s * (1.0 - l / 2)));
     }
     for (const s of [-1, 1]) p.push(box(2.0, 0.05, 0.08, '#ffc400', 0, 0.03, s * 1.05)); // hazard edge
+  } else if (type === 'pile') {
+    // Three old timber piles tied together, crusted with mussels and weed.
+    for (const [x, z, r] of [[-0.4, 0.1, 0.3], [0.38, 0.16, 0.32], [0, -0.3, 0.3]]) {
+      p.push(cyl(r, 4.5, '#7a5a3c', x, 2.2, z, 10), cyl(r + 0.05, 1.2, '#3f5f6b', x, 0.6, z, 10));
+    }
+    for (const y of [1.7, 3.3]) p.push(cyl(0.74, 0.18, '#e0b23c', 0, y, 0, 14));
+    p.push(blob(0.9, 0.3, 0.7, '#4f7d4a', 0, 0.08, 0, 0, 0, 0, 10));
+  } else if (type === 'stack') {
+    // A 40-foot container: ribbed sides, and a light roof with grip strips, so it reads as a place to run.
+    p.push(rbox(1.9, 2.3, 12.1, '#e8742c', 0, 1.15, 0, 0, 0, 0, 0.1));
+    for (let z = -5.4; z <= 5.4; z += 1.2) p.push(box(1.96, 2.0, 0.12, '#c25a1c', 0, 1.12, z));
+    for (let z = -5; z <= 5; z += 2) p.push(box(1.88, 0.1, 1.94, '#f6ead2', 0, 2.35, z), box(1.5, 0.02, 0.12, '#e8742c', 0, 2.41, z));
   } else if (type === 'log') {
     // Driftwood: a bleached trunk with a broken end and two branch stumps.
     p.push(strut([-1.0, 0.3, 0.05], [1.0, 0.32, -0.05], 0.29, '#a58a6a', 12, 0.23), strut([-1.03, 0.3, 0.05], [-0.98, 0.3, 0.05], 0.22, '#e0c9a0', 12));
@@ -353,6 +365,14 @@ export function stageAt(d, diff) {
   return s;
 }
 
+// The sign over a hole that leads under the jetty: a lit rim and two arrows that point down into it.
+function doorGeometry() {
+  const p = [];
+  for (const s of [-1, 1]) p.push(box(2.0, 0.07, 0.12, '#ffffff', 0, 0.06, s * 1.0), box(0.12, 0.07, 2.0, '#ffffff', s * 0.96, 0.06, 0));
+  for (const y of [0.75, 1.45]) p.push(cone(0.42, 0.5, '#ffffff', 0, y, 0, 4, Math.PI));
+  return merged(p);
+}
+
 export class Spawner {
   constructor(scene, quality, particles) {
     this.zone = () => '';      // zone(d): scenery zone at distance d ('deep' has kraken arms), set by main.js
@@ -361,8 +381,12 @@ export class Spawner {
     this.quality = quality;
     this.particles = particles;
     this.geos = {};
-    for (const t of ['barrier', 'gate', 'block', 'gap', 'barrel', 'snowball', 'log', 'buoy']) this.geos[t] = obstacleGeometry(t);
+    for (const t of ['barrier', 'gate', 'block', 'gap', 'barrel', 'snowball', 'log', 'buoy', 'pile', 'stack']) this.geos[t] = obstacleGeometry(t);
     this.obstacles = [];
+    this.door = () => false;  // door(d): a hole at distance d leads under the jetty (under.js), set by main.js
+    this.cut = null;          // { from, to }: this stretch belongs to a trip under the jetty; the course leaves it empty
+    this.doorMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.7, 2.1) });
+    this.doorGeo = doorGeometry();
     this.markerMat = new THREE.MeshBasicMaterial({ map: warningTexture(), transparent: true, opacity: 0.9, depthWrite: false });
 
     this.coinCap = 240;
@@ -404,6 +428,8 @@ export class Spawner {
     this.carve = 0;
     this.pat = null;          // the pattern that is running
     this.recent = [];         // names of the last few, so none comes back soon
+    this.cut = null;
+    this.doorK = 0;           // how many of the route's ways down have been placed
     this.calm = false;        // the kraken has let go: the rest of the dive is clear
     this.quiet = quiet;   // quiet(d) -> true where no obstacles may spawn (milestone swoops)
     for (const o of this.obstacles) this._release(o);
@@ -467,6 +493,7 @@ export class Spawner {
         s.markers.forEach((m) => { this.scene.add(m); bendObject(m); });
       } else {
         mesh = new THREE.Mesh(this.geos[type], vcMaterial);
+        if (type === 'gap') { o.sign = new THREE.Mesh(this.doorGeo, this.doorMat); mesh.add(o.sign); }
       }
       // The gulls' wings cast none: an instanced caster needs a shadow shader of its own, built mid-run.
       mesh.traverse((m) => { if (m.isMesh) m.castShadow = type !== 'gap' && type !== 'tsunami' && !m.isInstancedMesh; });
@@ -482,7 +509,8 @@ export class Spawner {
   _obstacle(type, lane, z) {
     const o = this._get(type);
     Object.assign(o, { on: true, flying: false, passed: false, lane, x: LANES[lane], cx: LANES[lane], z,
-      vx: 0, vy: 0, spin: 0, live: true, dropY: 0, boss: false, base: 0 });
+      vx: 0, vy: 0, spin: 0, live: true, dropY: 0, boss: false, base: 0, door: false, keep: false });
+    if (o.sign) o.sign.visible = false;
     o.mesh.visible = true;
     o.mesh.position.set(o.x, type === 'barrel' ? 0.45 : type === 'snowball' ? 0.95 : 0, z);
     o.mesh.rotation.set(0, 0, 0);
@@ -498,9 +526,34 @@ export class Spawner {
     return o;
   }
 
-  _coin(x, y, z) {
+  // Part of a trip under the jetty: base is the level it stands on.
+  put(type, lane, z, base) {
+    const o = this._obstacle(type, lane, z);
+    o.keep = true; o.base = base;
+    o.hit.y0 += base; o.hit.y1 += base;
+    o.mesh.position.y = base;
+    if (type === 'stack') o.passed = true;      // running along a roof is not a near miss
+    return o;
+  }
+
+  // Takes the course out of a stretch, from distance `from` to `to`. What stands there can no longer hurt;
+  // it is put away a moment later, when the camera is under the deck (_cut).
+  cutOut(from, to) {
+    this.cut = { from, to, wait: 0.35 };
+    for (const o of this.obstacles) if (o.on && -o.z > from && -o.z < to) o.live = false;
+  }
+  _cut(dt) {
+    const c = this.cut;
+    if ((c.wait -= dt) > 0) return;
+    const inside = (o) => o.on && !o.keep && -o.z > c.from && -o.z < c.to;
+    for (const o of this.obstacles) if (inside(o)) this._release(o);
+    for (let i = 0; i < this.coinCap; i++) if (inside(this.coins[i])) { this.coins[i].on = false; this.coinMesh.setMatrixAt(i, this._zero); }
+    for (const p of this.pickups) if (inside(p)) { p.on = false; p.mesh.visible = false; if (p === this.life) this.lifeSpawned = false; }
+  }
+
+  _coin(x, y, z, keep = false) {
     const c = this.coins.find((k) => !k.on);
-    if (c) Object.assign(c, { on: true, x, y, z, pulled: false });
+    if (c) Object.assign(c, { on: true, x, y, z, keep, pulled: false });
   }
 
   _coinLine(lane, z, n = 6, y = 0.9) {
@@ -527,6 +580,7 @@ export class Spawner {
   _row(z, d) {
     if (this.lift(d) > 0.98 * this.lift.max) { this.pat = null; return this._rideRow(z, d); }
     if (this.quiet(d)) { this.pat = null; this._coinLine(1, z, 8); return 0; }
+    if (this.doors && d >= (this.doors()[this.doorK] ?? Infinity)) { this.doorK++; if (this.door(d)) return this._doorRow(z, d); }
     if (this.pat && !this.zone(d).match(/gut|dive/)) return this._patternRow(z, d);      // finish the pattern first
     const st = stageAt(d, this.diff);
     const F = new Set(STAGES.slice(0, st + 1).map((s) => s.feature));
@@ -552,6 +606,17 @@ export class Spawner {
     return this._patternRow(z, d);
   }
 
+  // The way down: a glowing hole with coins that lead to it, a container beside it, and a free lane.
+  _doorRow(z, d) {
+    const [hole, wall] = shuffle([0, 1, 2]);
+    this.pat = null;
+    const o = this._obstacle('gap', hole, z);
+    o.door = o.sign.visible = true;
+    this._obstacle('block', wall, z);
+    this._coinLine(hole, z + 1, 5);
+    return 0;
+  }
+
   // One row of the pattern that is running (patterns.js). Returns the extra spacing its beat asks for.
   _patternRow(z, d) {
     const { p, flip } = this.pat, row = p.rows[this.pat.i++], side = (l) => (flip ? 2 - l : l);
@@ -559,7 +624,10 @@ export class Spawner {
     let free = null;
     for (let l = 0; l < 3; l++) {
       const type = row.cells[l];
-      if (type) this._obstacle(type, side(l), z); else if (l !== row.coin) free = side(l);
+      if (type) {
+        const o = this._obstacle(type, side(l), z);
+        if (type === 'gap' && this.door(d)) o.door = o.sign.visible = true;
+      } else if (l !== row.coin) free = side(l);
     }
     // Coins: a line, an arc over something to jump, or a low line under something to slide under.
     // Over an obstacle beside a free lane they come closer together: more for the harder way.
@@ -823,6 +891,8 @@ export class Spawner {
       this.nextZ -= this.gapFor(d, speedAt(this.diff, d)) + extra;
     }
 
+    if (this.cut) { if (-pz > this.cut.to) this.cut = null; else this._cut(dt); }
+
     const pb = player.box;
     const protectedRun = ctx.powers.shield > 0 || ctx.powers.speed > 0;
     for (const o of this.obstacles) {
@@ -837,7 +907,7 @@ export class Spawner {
         if (o.mesh.position.y < -6) this._release(o);
         continue;
       }
-      if (o.z - 6 > pz) { this._release(o); continue; }
+      if (o.z - Math.max(6, o.hit.hd + 6) > pz) { this._release(o); continue; }
       if (o.dropY > 0) {
         const fall = Math.min(o.dropY, 9.5 * dt);
         o.dropY -= fall;
@@ -850,7 +920,10 @@ export class Spawner {
       if (o.live && pb.maxX > o.cx - h.hw && pb.minX < o.cx + h.hw &&
           pb.maxZ > o.z - h.hd && pb.minZ < o.z + h.hd &&
           pb.maxY > h.y0 && pb.minY < h.y1) {
-        if (protectedRun && o.type !== 'gap' && o.type !== 'tsunami') {
+        if (o.door && player.sliding > 0) {
+          o.live = false;
+          on.door(o);                  // slid into a glowing hole: down it goes
+        } else if (protectedRun && o.type !== 'gap' && o.type !== 'tsunami') {
           o.flying = true;
           o.vx = (o.cx - player.x || (Math.random() - 0.5)) * 6;
           o.vy = 9;
@@ -889,6 +962,8 @@ export class Spawner {
       const u = Math.min(1, Math.max(0, (9 - (pz - o.z)) / 5));
       o.mesh.position.y = o.base * u * u * (3 - 2 * u);
       o.mesh.rotation.z = Math.sin(t * 2.6 + o.z) * 0.12 * u;
+    } else if (o.door) {
+      o.sign.position.y = 0.12 * Math.sin(t * 6);
     } else if (o.type === 'barrel') {
       if (!o.rolling && pz - o.z < 75) o.rolling = true;
       if (o.rolling) {

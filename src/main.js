@@ -20,7 +20,8 @@ import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
 import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow, GUT, gutAt, gutIn, gutUnder, gutStart, Gut, chargeAt } from './ride.js';
-import { dealRoute, routePieces } from './route.js';
+import { dealRoute, routePieces, doorsAt } from './route.js';
+import { Under, UNDER, tripLength } from './under.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -231,6 +232,15 @@ const rideNow = () => (g.mode === 'tutorial' ? 0 : rideLift(g.distance));
 spawner.zone = (d) => (g.mode === 'tutorial' ? '' : zoneAt(d));
 spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
 spawner.lift.max = RIDE.height;
+// Under the jetty: a hole is a way down where no set piece stands over the whole trip.
+const trip = new Under(scene, spawner);
+spawner.doors = () => (g.mode === 'tutorial' ? [] : doorsAt());
+spawner.door = (d) => {
+  if (g.mode === 'tutorial') return false;
+  const end = d + tripLength(speedAt(diff(), d));
+  for (let x = d; x < end + 10; x += 10) if (rideAt(x) >= 0 || jetAt(x) >= 0 || bossAt(x, 20) >= 0 || diveAt(x) >= 0 || gutAt(x) >= 0) return false;
+  return true;
+};
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
 const taps = new Taps(scene, camera, sparks, {
   zap(orb, kind) {
@@ -308,7 +318,7 @@ const g = {
   powers: { speed: 0, shield: 0, magnet: 0, double: 0 },
   mode: 'normal',          // normal | tutorial | challenge
   runDiffKey: null, seed: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0,
-  flow: 0, flowT: 0, maxFlow: 0, camRoll: 0, camDip: 0, lastX: 0,
+  flow: 0, flowT: 0, maxFlow: 0, camRoll: 0, camDip: 0, camG: 0, lastX: 0,
   combo: 0, lastCoin: -9, hitstop: 0, hint: null, trailT: 0, missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [],
 };
 const diff = () => (g.runDiffKey === 'tutorial' ? TUTORIAL : DIFFICULTY[g.runDiffKey || g.diffKey]);
@@ -371,6 +381,8 @@ function newRun() {
   player.reset();
   world.reset(0);
   spawner.reset(diff(), quietZone, g.seed);
+  trip.reset(); g.camG = 0; g.doorSaid = false; g.unders = 0; g.roofs = 0;
+  $('airBar').classList.add('hidden');
   setRivals();
   particles.clear();
   trail.clear();
@@ -473,7 +485,7 @@ function endRevive(yes) {
   if (!yes || !bank.spend(REVIVE.price[g.revives])) { gameOver(); return; }
   g.revives++;
   player.dead = false;
-  player.y = 0; player.vy = 0; player.grounded = true;
+  player.y = trip.state === 'under' ? UNDER.floor : 0; player.vy = 0; player.grounded = true; player.gravK = 1; player.rising = false;
   player.root.rotation.x = 0;
   spawner.clearNear(player.z, 45);
   g.powers.shield = Math.max(g.powers.shield, 3);
@@ -507,6 +519,7 @@ function rideEvents() {
 // Cross wind: warn (the side it comes from glows, streaks fly), then shove the bot one lane.
 // A shove waits for a gap in the obstacles, so it never throws the bot straight into one.
 function currents(dt) {
+  if (trip.state) return;               // no wind under the jetty, and none on the roofs
   // On the walkway it is a cross wind. Under the sea, in the dive, the same push is a current.
   const under = g.diveK >= 0;
   const k = g.mode === 'tutorial' ? -1 : under ? 1000 + g.diveK : currentAt(g.distance);
@@ -680,6 +693,35 @@ function gutEvents() {
   }
 }
 
+// Under the jetty: words, sound and the launch. The trip itself is in under.js.
+const underRuns = () => Number(store.get('buoyRunner.unders', 0)) || 0;      // trips made so far, for the hints
+function underEvents(dt) {
+  if (!g.doorSaid && underRuns() < 3) {
+    const o = spawner.obstacles.find((x) => x.on && x.door && player.z - x.z > 0 && player.z - x.z < 2.2 * g.speed);
+    if (o) { g.doorSaid = true; toast(touch ? 'Blue hole: swipe down to go under' : 'Blue hole: press down to go under', 2.6); }
+  }
+  const was = trip.window && trip.d > trip.at - UNDER.arm * trip.v;
+  const out = trip.update(g.distance, player, g.speed, dt);
+  if (!was && trip.window && trip.d > trip.at - UNDER.arm * trip.v) { popup(touch ? 'Swipe up!' : 'Jump!'); audio.lane(); }
+  if (out) {
+    g.lens = 1; g.heavyT = 1.5;
+    later(1, () => audio.splash(true));
+    spray.burst(player.x, 0.1, -trip.at - 2, 40, '#ffffff', { speed: 5, up: 11, size: 0.13, life: 0.9, spread: 1.6 });
+    if (out === 'roof') {
+      g.roofs++;
+      g.shake = Math.max(g.shake, 0.3);
+      player.play('flip');
+      addFlow();
+      buzz([20, 30, 40]);
+      toast('Shot out! Run the roofs', 1.8);
+    } else { buzz(15); toast('Floated up. Swipe up at the light for the roofs', 2.4); }
+  }
+  if (trip.state === 'under' && (g.diveT -= dt) <= 0) {
+    g.diveT = 0.2;
+    spray.burst(player.x + (Math.random() - 0.5) * 5, UNDER.floor + 0.4, player.z - 4 - Math.random() * 12, 2, '#d8f6ff', { speed: 0.6, up: 2.2, size: 0.12, life: 1.2, spread: 0.6, grav: -1.5 });
+  }
+}
+
 // The bot reacts to the world: it watches creatures and warnings, leans into the wind, surfs the wave.
 const _lookV = new THREE.Vector3();
 function watchObj(obj, secs) { g.lookObj = obj; g.lookUntil = g.real + secs; }
@@ -772,6 +814,8 @@ function hud(force) {
   const m = mult();
   setHidden($('mult'), 'h:mult', m <= 1);
   if (m > 1) setText('mult', '×' + m);
+  setHidden($('airBar'), 'h:air', trip.state !== 'under');
+  if (trip.state === 'under') setWidth($('airFill'), 'w:air', (100 * trip.air).toFixed(0) + '%');
   if (g.flow > 0) setWidth($('flowFill'), 'w:flow', (100 * g.flowT / FLOW_TIME).toFixed(0) + '%');
   setHidden($('lifeBadge'), 'h:life', !(g.lives > 0));
   for (const k in powerRows) {
@@ -933,6 +977,8 @@ function onInput(action, src, px = -1, py = -1) {
     if (action === 'pause') pause(true); else endIntro();   // any input skips the intro
   } else if (g.state === 'playing') {
     if (action === 'left' || action === 'right') { if (player.move(action === 'left' ? -1 : 1)) { audio.lane(); buzz(8); } }
+    else if (action === 'up' && trip.up(g.distance)) { audio.jump(); g.jumps++; buzz(12); }
+    else if (action === 'down' && trip.flying) { /* wait for the roofs */ }
     else if (action === 'up') { if (player.jump()) { audio.jump(); g.jumps++; buzz(8); } }
     else if (action === 'down') { player.slide(); audio.slide(); g.slides++; buzz(8); }
     else if (action === 'pause') pause(true);
@@ -1119,6 +1165,19 @@ const events = {
   landed(o) {
     particles.burst(o.cx, 0.1, o.z, 5, '#d9c4a0', { speed: 2.5, up: 1.5, size: 0.12, life: 0.35, spread: 0.8, grav: 5 });
     audio.land();
+  },
+  // Slid into a glowing hole: down under the jetty.
+  door(o) {
+    trip.enter(o, player, speedAt(diff(), -o.z), g.seed);
+    g.unders++;
+    const n = underRuns();
+    store.set('buoyRunner.unders', String(n + 1));
+    g.lens = Math.max(g.lens || 0, 0.8); g.heavyT = 1.2;
+    later(1, () => audio.splash(true));
+    buzz([20, 20, 30]);
+    addFlow();
+    spray.burst(o.cx, 0.1, o.z, 26, '#e8f7ff', { speed: 4, up: 8, size: 0.2, life: 0.8, spread: 0.8 });
+    if (n < 3) toast('One breath! Follow the coins to the light', 2.4);
   },
   smash(o) {
     g.smashes++;
@@ -1523,8 +1582,10 @@ function updateCamera(dt) {
   snapCamera = false;
   for (const key of RIG_KEYS) rig[key] += (target[key] - rig[key]) * a;
 
+  // The level the camera rides at: the wave's at once, the seabed's and a roof's on a short glide.
+  g.camG = trip.state || Math.abs(g.camG - player.ground) > 0.5 ? g.camG + (player.ground - g.camG) * (1 - Math.exp(-dt * 8)) : player.ground;
   const p = player.root.position;
-  camera.position.set(p.x * rig.follow + rig.r * Math.sin(rig.theta), rig.h + (p.y - player.ground) * 0.35 + player.ground * 0.9, p.z - rig.r * Math.cos(rig.theta));
+  camera.position.set(p.x * rig.follow + rig.r * Math.sin(rig.theta), rig.h + (p.y - g.camG) * 0.35 + g.camG * 0.9, p.z - rig.r * Math.cos(rig.theta));
   // Impact shake: smooth (layered sine waves, not a random jump each frame), strongest right at the hit.
   const tr = settings.reduceMotion ? 0 : Math.min(1, g.shake * 1.6), tq = tr * tr, sr = g.real * 31;
   if (tq > 0) {
@@ -1533,7 +1594,7 @@ function updateCamera(dt) {
   }
   g.camDip = Math.max(0, g.camDip - dt * 0.9);
   camera.position.y -= Math.sin(Math.min(1, g.camDip / 0.14) * Math.PI) * 0.09;
-  camera.lookAt(p.x * rig.lookFollow + rig.lookX, rig.lookY + (p.y - player.ground) * 0.3 + player.ground * 0.8, p.z + rig.lookZ);
+  camera.lookAt(p.x * rig.lookFollow + rig.lookX, rig.lookY + (p.y - g.camG) * 0.3 + g.camG * 0.8, p.z + rig.lookZ);
   // Bank into lane changes, and widen the view as the run gets faster.
   const vx = dt > 0 ? (p.x - g.lastX) / dt : 0;
   g.lastX = p.x;
@@ -1595,6 +1656,7 @@ function update(rawDt) {
     jetEvents(dt);
     diveEvents(dt);
     gutEvents();
+    underEvents(dt);
     const gate = rivals.update(player.z);
     if (gate) { toast(gate.me ? '⭐ Past your own best distance!' : `🏁 You passed ${gate.name} (#${gate.rank})!`, 2.4); audio.newBest(); addFlow(); }
     for (const k in g.powers) g.powers[k] = Math.max(0, g.powers[k] - dt);
@@ -1602,7 +1664,7 @@ function update(rawDt) {
     if (player.update(dt, g.speed, 'run', g.powers, g.t)) {
       audio.land();
       g.camDip = 0.14;
-      particles.burst(player.x, 0.05, player.z, 6, '#d9c4a0', { speed: 2, up: 1.2, size: 0.1, life: 0.35, spread: 0.5, grav: 4 });
+      particles.burst(player.x, player.ground + 0.05, player.z, 6, '#d9c4a0', { speed: 2, up: 1.2, size: 0.1, life: 0.35, spread: 0.5, grav: 4 });
     }
     const sc = CTX.spawner;      // reused every frame: no new object to collect
     sc.player = player; sc.dt = dt; sc.t = g.t; sc.speed = g.speed; sc.powers = g.powers; sc.magnetRadius = g.magnetRadius;
@@ -1626,7 +1688,7 @@ function update(rawDt) {
       emitTrail(dt);
       if (player.sliding > 0 && player.grounded && (g.dustT = (g.dustT || 0) - dt) <= 0) {
         g.dustT = 0.05;
-        particles.burst(player.x, 0.05, player.z + 0.5, 2, player.slideStyle === 'roll' ? '#e8d3b0' : '#c9a777',
+        particles.burst(player.x, player.ground + 0.05, player.z + 0.5, 2, player.slideStyle === 'roll' ? '#e8d3b0' : '#c9a777',
           { speed: 1.4, up: 2, size: 0.1, life: 0.35, spread: 0.6 });
       }
       if (g.combo >= 5 && g.real - g.lastCoin > 0.6) { g.combo = 0; $('combo').classList.add('hidden'); }
@@ -1639,12 +1701,12 @@ function update(rawDt) {
       if (g.distance >= g.nextMilestone) {
         toast(`${g.nextMilestone} m!`, 1.4);
         audio.milestone();
-        if (g.diveA > 0 || g.gutA > 0) { /* no whale under the sea or inside the kraken */ }
+        if (g.diveA > 0 || g.gutA > 0 || trip.state) { /* no whale under the sea or inside the kraken */ }
         else if (!settings.reduceMotion && g.nextMilestone % (2 * MILESTONE_EVERY) === 0 && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
         else { scenery.breach('side', player.z, g.speed); audio.whale(); watchObj(scenery.whale, 2.4); }
         g.nextMilestone += MILESTONE_EVERY;
       }
-      if (g.swoopPending && !g.swoop) {
+      if (g.swoopPending && !g.swoop && !trip.state) {
         if (g.real > g.swoopPending) { g.swoopPending = 0; scenery.breach('side', player.z, g.speed); audio.whale(); watchObj(scenery.whale, 2.4); }   // no safe moment for the swoop: the whale still shows up
         else if (spawner.clearAhead(player.z, g.speed, 2)) {
           g.swoop = { t: 0, dur: 1.9 }; g.swoopPending = 0; g.swoops++;
@@ -1682,7 +1744,7 @@ function update(rawDt) {
   particles.update(dt);
   trail.update(dt);
   const tc = CTX.taps;
-  tc.dt = dt; tc.t = g.real; tc.player = player; tc.speed = g.speed; tc.playing = g.state === 'playing'; tc.auto = g.mode !== 'tutorial' && g.distance > 120 && !(g.rideA > 0);
+  tc.dt = dt; tc.t = g.real; tc.player = player; tc.speed = g.speed; tc.playing = g.state === 'playing'; tc.auto = g.mode !== 'tutorial' && g.distance > 120 && !(g.rideA > 0) && !trip.state;
   taps.update(tc);
   // Tutorial: one orb with its instruction, and the rope swing named at the first hole.
   if (g.tapTips && g.state === 'playing') {
@@ -1692,7 +1754,7 @@ function update(rawDt) {
   const bc = CTX.boss;
   bc.dt = dt; bc.player = player; bc.speed = g.speed; bc.distance = g.distance; bc.t = g.t; bc.playing = g.state === 'playing' && g.mode !== 'tutorial';
   boss.update(bc);
-  ride.update(player.ground / RIDE.height, player, rawDt);
+  ride.update(trip.state ? 0 : player.ground / RIDE.height, player, rawDt);
   jet.update(g.jetK >= 0 && (g.state === 'playing' || g.state === 'paused'), player, rawDt);
   if (boss.active) setWidth($('bossFill'), 'w:boss', (100 * (1 - boss.progress)).toFixed(0) + '%');
   sparks.update(dt);
@@ -1702,6 +1764,7 @@ function update(rawDt) {
   nc.t = g.t; nc.night = atmosphere.night; nc.playing = g.state === 'playing';
   scenery.update(nc);
   if (scenery.zone !== g.zone) { g.zone = scenery.zone; if (g.state === 'playing' && ZONE_TEXT[g.zone]) toast(ZONE_TEXT[g.zone], 2.2); }
+  weather.cover = Math.max(atmosphere.under, atmosphere.gut);
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
   atmosphere.aurora += ((g.zone === 'ice' || g.zone === 'deep' ? 1 : 0.6) - atmosphere.aurora) * Math.min(1, rawDt * 0.5);
@@ -1709,14 +1772,15 @@ function update(rawDt) {
   g.diveA = routed ? diveUnder(g.distance) : 0;
   g.gutA = routed ? gutIn(g.distance) : 0;
   const gutU = routed ? gutUnder(g.distance) : 0;
-  atmosphere.under = Math.max(g.diveA, gutU * (1 - g.gutA));
+  trip.draw(player, rawDt);
+  atmosphere.under = Math.max(g.diveA, gutU * (1 - g.gutA), trip.a);
   atmosphere.gut = g.gutA;
   water.mesh.position.y = WATER_Y + 9 * Math.max(g.diveA, gutU);     // the surface closes over the walkway
   water.mesh.visible = g.gutA < 0.97;                                 // inside the kraken there is no sea above
   const ch = routed ? chargeAt(g.distance) : null;
   kraken.update(g.diveA, spawner.calm, player, g.real, rawDt, ch ? -ch.mouth : null);
   atmosphere.farBoost = ch ? 90 * Math.min(1, (GUT.charge - ch.x) / 25) : 0;     // clearer water so you see it coming
-  audio.ambience(g.zone, Math.max(g.diveA, gutU * (1 - g.gutA)), g.gutA, g.state === 'playing' || g.state === 'intro', g.real);
+  audio.ambience(g.zone, atmosphere.under, g.gutA, g.state === 'playing' || g.state === 'intro', g.real);
   // The mouth stands across the route at the end of every swallowing dive.
   const gk = routed ? gutAt(g.distance) : -1;
   gut.update(g.gutA, player.z, ch ? -ch.mouth : gk >= 0 ? -gutStart(gk) : null, g.real);
@@ -1735,7 +1799,7 @@ function update(rawDt) {
   pu.uWet.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.rain, g.lens)) - pu.uWet.value) * Math.min(1, rawDt * 3);
   pu.uTime.value = g.real;
   // Snow, and the ice field, freeze the edges of the lens instead.
-  pu.uFrost.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.snow, g.zone === 'ice' && g.state !== 'menu' ? 1 : 0)) - pu.uFrost.value) * Math.min(1, rawDt * 0.45);
+  pu.uFrost.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.snow, g.zone === 'ice' && g.state !== 'menu' ? 1 : 0) * (1 - atmosphere.under)) - pu.uFrost.value) * Math.min(1, rawDt * 0.45);
   pu.uRadial.value += ((g.powers.speed > 0 && g.state === 'playing' && !settings.reduceMotion ? 1 : 0) - pu.uRadial.value) * Math.min(1, rawDt * 6);
   pu.uFlash.value = weather.flash * 0.25;
   const sat = g.state === 'dying' || g.state === 'revive' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;
@@ -1835,7 +1899,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }

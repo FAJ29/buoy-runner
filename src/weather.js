@@ -51,7 +51,8 @@ export class Weather {
   update(dt, speed, t) {
     const k = Math.min(1, dt * 0.8);
     for (const w of ['rain', 'snow']) this.amount[w] += ((this.type === w ? 1 : 0) - this.amount[w]) * k;
-    const ar = this.amount.rain, as = this.amount.snow;
+    // cover: 0..1, under the sea or inside the kraken, where nothing falls. Set by main.js.
+    const open = 1 - (this.cover || 0), ar = this.amount.rain * open, as = this.amount.snow * open;
 
     this.flash = Math.max(0, this.flash - dt * 3);
 
