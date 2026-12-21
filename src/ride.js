@@ -1,50 +1,31 @@
 // Wave ride: on a few stretches of the route a wave rises under the walkway, lifts the bot and
-// carries it on a board for about ten seconds. No obstacles there (see quietZone in main.js), only
-// coins that weave across the lanes. The lift is real: the bot's ground level goes up with the wave.
+// carries it on a board for about ten seconds. There are
+// coins that weave across the lanes, driftwood to jump and buoys to dodge. The lift is real: the bot's ground level goes up with the wave.
 import * as THREE from 'three';
 import { blob, tube, hull, strut, cyl, merged, vcMaterial } from './geo.js';
+import { pieceAt, piece } from './route.js';
 
-// The route repeats every 2200 m: jet ski 430, wave ride 700, cross current 1150, drone 1500, dive 2150.
-// Stretches at 700 m, 2900 m, 5100 m ...
-export const RIDE = { first: 700, every: 2200, length: 280, ramp: 34, height: 1.8, speed: 1.25, reward: 40 };
-// Index of the ride stretch at distance d, or -1. pad widens the stretch at both ends.
-export function rideAt(d, pad = 0) {
-  const u = d - RIDE.first + pad;
-  if (u < 0) return -1;
-  const k = Math.floor(u / RIDE.every);
-  if (gutAt(RIDE.first + k * RIDE.every) >= 0) return -1;      // inside the kraken there is no wave to ride
-  return u - k * RIDE.every < RIDE.length + 2 * pad ? k : -1;
-}
+// Where each stretch stands is dealt per run: see route.js.
+export const RIDE = { ramp: 34, height: 1.8, speed: 1.25, reward: 40 };
+export const rideAt = (d, before = 0, after = before) => pieceAt('ride', d, before, after);
 // 0..1: how far the wave has risen at distance d. It swells in and sinks away over RIDE.ramp metres.
 export function rideLift(d) {
-  const u = d - RIDE.first;
-  if (u < 0) return 0;
-  const x = u % RIDE.every;
-  if (x >= RIDE.length || gutAt(d - x) >= 0) return 0;
-  const a = Math.min(1, x / RIDE.ramp, (RIDE.length - x) / RIDE.ramp);
+  const k = rideAt(d);
+  if (k < 0) return 0;
+  const p = piece('ride', k), x = d - p.from;
+  const a = Math.min(1, x / RIDE.ramp, (p.len - x) / RIDE.ramp);
   return a * a * (3 - 2 * a);
 }
 
-// Cross wind (a current when under the sea): stretches at 1150 m, 3350 m, 5550 m ... where the wind blows across the walkway and
-// shoves the bot one lane sideways every few seconds. The side it comes from glows first.
-export const CURRENT = { first: 1150, every: 2200, length: 300, warn: 1.0, gap: 2.6, reward: 30 };
-export function currentAt(d) {
-  const u = d - CURRENT.first;
-  if (u < 0) return -1;
-  const k = Math.floor(u / CURRENT.every);
-  return u - k * CURRENT.every < CURRENT.length ? k : -1;
-}
+// Cross wind (a current when under the sea): the wind blows across the walkway and shoves the bot one
+// lane sideways every few seconds. The side it comes from glows first.
+export const CURRENT = { warn: 1.0, gap: 2.6, reward: 30 };
+export const currentAt = (d) => pieceAt('wind', d);
 
-// Jet ski: stretches at 430 m, 2630 m, 4830 m ... The bot rides a jet ski at 1.45 times the speed and
-// nothing can stop it: every obstacle it meets is a ramp that throws it into a flip.
-export const JET = { first: 430, every: 2200, length: 220, speed: 1.45, ramp: 6, reward: 30 };
-export function jetAt(d) {
-  const u = d - JET.first;
-  if (u < 0) return -1;
-  const k = Math.floor(u / JET.every);
-  if (gutAt(JET.first + k * JET.every) >= 0) return -1;        // no jet ski inside the kraken
-  return u - k * JET.every < JET.length ? k : -1;
-}
+// Jet ski: 1.45 times the speed. Low obstacles are ramps that throw it into a flip, and ramps in a row
+// pay more each time. Only a container stops it: the ride is over, but the bot lands on its feet.
+export const JET = { speed: 1.45, ramp: 6, chain: 3, chainMax: 5, chainTime: 3.2, reward: 30 };
+export const jetAt = (d) => pieceAt('jet', d);
 
 export class JetSki {
   constructor(scene) {
@@ -224,7 +205,18 @@ export class Rivals {
 export class WaveRide {
   // waveGeo, waveMat: the breaker the scenery already uses, so no new shader is compiled.
   constructor(scene, waveGeo, waveMat) {
-    this.wave = new THREE.Mesh(waveGeo, waveMat);
+    // Seen from the chase camera the long back of the breaker filled the bottom of the screen with flat
+    // blue. The ride's own copy has a short, steep back that ends in foam, so the deck shows behind it.
+    const geo = waveGeo.clone(), q = geo.attributes.position, f = geo.attributes.foam;
+    for (let i = 0; i < q.count; i++) {
+      const x = q.getX(i);
+      if (x <= 0) continue;
+      const z = q.getZ(i), streak = 0.32 + 0.3 * Math.sin(z * 5.3) * Math.sin(z * 2.1 + 1);      // foam streaks down the back
+      f.setX(i, Math.max(f.getX(i), streak, Math.min(1, Math.max(0, (x - 2.4) / 2.2))));
+      q.setX(i, x * 0.16);
+    }
+    geo.computeVertexNormals();
+    this.wave = new THREE.Mesh(geo, waveMat);
     this.wave.rotation.y = -Math.PI / 2;        // crest across the walkway, lip pointing ahead
     this.wave.frustumCulled = false;
     this.wave.visible = false;

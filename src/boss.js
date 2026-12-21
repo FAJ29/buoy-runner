@@ -5,16 +5,11 @@ import * as THREE from 'three';
 import { rbox, blob, strut, cyl, merged, vcMaterial } from './geo.js';
 import { LANES } from './config.js';
 import { rng } from './meta.js';
+import { pieceAt, piece } from './route.js';
 
-export const BOSS = { first: 1500, every: 2200, length: 620, lead: 1.25, reward: 100 };
-// Index of the boss stretch at distance d, or -1. pad widens the stretch at both ends.
-export function bossAt(d, pad = 0) {
-  const u = d - BOSS.first + pad;
-  if (u < 0) return -1;
-  const k = Math.floor(u / BOSS.every);
-  return u - k * BOSS.every < BOSS.length + 2 * pad ? k : -1;
-}
-export const bossStart = (k) => BOSS.first + k * BOSS.every;
+export const BOSS = { lead: 1.25, reward: 100 };
+// Index of the boss stretch at distance d, or -1. before and after widen the stretch.
+export const bossAt = (d, before = 0, after = before) => pieceAt('drone', d, before, after);
 
 function droneGeometry() {
   const D = '#2f3640', M = '#59636f', Y = '#ffc928';
@@ -120,14 +115,14 @@ export class Boss {
     const k = c.playing ? bossAt(distance) : -1;
     if (this.state === 'idle') {
       if (k >= 0 && !this.done.has(k)) {
-        this.k = k; this.state = 'in'; this.t = 0; this.next = 2.2;
+        this.k = k; this.state = 'in'; this.t = 0; this.next = 0.3;
         this.root.visible = true;
         this.hooks.warn?.();
       } else return;
     }
     this.t += dt;
-    const from = bossStart(this.k);
-    this.progress = Math.min(1, Math.max(0, (distance - from) / BOSS.length));
+    const { from, len, lap } = piece('drone', this.k);
+    this.progress = Math.min(1, Math.max(0, (distance - from) / len));
     if (this.active && !c.playing) { this.state = 'idle'; this.root.visible = false; this.hooks.gone?.(); return; }
     if (this.active && k !== this.k) {                      // made it to the end of the stretch
       this.state = 'out'; this.t = 0;
@@ -147,8 +142,8 @@ export class Boss {
       this.root.rotation.z = Math.sin(t * 1.7) * 0.08;
       this.root.rotation.x = 0.12;
       if ((this.next -= dt) <= 0) {
-        this.next = Math.max(0.95, 1.5 - 0.12 * this.k) + this.R() * 0.3;
-        if (distance < from + BOSS.length - speed * (BOSS.lead + 0.4)) this._attack(player, speed);   // nothing lands past the end
+        this.next = Math.max(0.95, 1.5 - 0.12 * lap) + this.R() * 0.3;
+        if (distance < from + len - speed * (BOSS.lead + 0.4)) this._attack(player, speed);   // nothing lands past the end
       }
     } else if (this.state === 'out') {                      // spins away, smoking
       p.x += dt * 9; p.y += dt * (4 - this.t * 9); p.z -= speed * dt * 0.7;

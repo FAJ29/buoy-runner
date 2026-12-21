@@ -24,11 +24,13 @@ const HIT = {
   turbine: { hw: 3.4, y0: 0, y1: 0.68, hd: 0.36 },  // inside the kraken: a swallowed wind turbine tower lies across the bridge: jump
   solar: { hw: 3.4, y0: 1.05, y1: 3.0, hd: 0.5 },   // inside the kraken: a torn floating-solar raft hangs across the bridge: slide under
   rig: { hw: 0.95, y0: 0, y1: 4.2, hd: 0.55 },      // inside the kraken: a bent oil-rig leg stands in one lane: dodge
+  log: { hw: 0.95, y0: 0, y1: 0.6, hd: 0.3 },       // wave ride: driftwood, jump
+  buoy: { hw: 0.7, y0: 0, y1: 2.6, hd: 0.6 },       // wave ride: a mooring buoy that broke loose, dodge
   wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
 };
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 3, solar: 3, rig: 8 };
+const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 3, solar: 3, rig: 8, log: 6, buoy: 8 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;
 const ACID_STRIKE = 1.3;   // seconds before you reach it that the geyser bursts   // seconds before you reach it that the bolt lands
@@ -65,6 +67,15 @@ function obstacleGeometry(type) {
       p.push(box(0.42, 0.06, l, '#a8743f', x, 0.035, s * (1.0 - l / 2)));
     }
     for (const s of [-1, 1]) p.push(box(2.0, 0.05, 0.08, '#ffc400', 0, 0.03, s * 1.05)); // hazard edge
+  } else if (type === 'log') {
+    // Driftwood: a bleached trunk with a broken end and two branch stumps.
+    p.push(strut([-1.0, 0.3, 0.05], [1.0, 0.32, -0.05], 0.29, '#a58a6a', 12, 0.23), strut([-1.03, 0.3, 0.05], [-0.98, 0.3, 0.05], 0.22, '#e0c9a0', 12));
+    p.push(strut([0.35, 0.4, 0], [0.6, 0.78, 0.15], 0.09, '#8f7456', 8, 0.05), strut([-0.35, 0.4, 0], [-0.5, 0.7, -0.2], 0.08, '#8f7456', 8, 0.04));
+    p.push(blob(0.3, 0.07, 0.22, '#4f7d4a', -0.1, 0.56, 0, 0, 0, 0, 8));
+  } else if (type === 'buoy') {
+    // A round red mooring buoy with a white band, a mast and a yellow top mark.
+    p.push(blob(0.78, 0.7, 0.78, '#e8322e', 0, 0.72, 0, 0, 0, 0, 16), cyl(0.79, 0.2, '#f4f4ee', 0, 0.74, 0, 18));
+    p.push(cyl(0.07, 1.2, '#2a2e36', 0, 1.9, 0, 8), blob(0.24, 0.24, 0.24, '#ffc400', 0, 2.55, 0, 0, 0, 0, 10));
   } else if (type === 'snowball') {
     // A smooth snowball with patches of packed blue-grey snow.
     const ball = new THREE.SphereGeometry(0.95, 16, 12);
@@ -362,7 +373,7 @@ export class Spawner {
     this.quality = quality;
     this.particles = particles;
     this.geos = {};
-    for (const t of ['barrier', 'gate', 'block', 'gap', 'barrel', 'snowball']) this.geos[t] = obstacleGeometry(t);
+    for (const t of ['barrier', 'gate', 'block', 'gap', 'barrel', 'snowball', 'log', 'buoy']) this.geos[t] = obstacleGeometry(t);
     this.obstacles = [];
     this.markerMat = new THREE.MeshBasicMaterial({ map: warningTexture(), transparent: true, opacity: 0.9, depthWrite: false });
 
@@ -403,6 +414,7 @@ export class Spawner {
     R = rng(seed || randomSeed());
     this.diff = diff;
     this.carve = 0;
+    this.laneD = [0, 0, 0];   // where each lane was last blocked
     this.calm = false;        // the kraken has let go: the rest of the dive is clear
     this.quiet = quiet;   // quiet(d) -> true where no obstacles may spawn (milestone swoops)
     for (const o of this.obstacles) this._release(o);
@@ -480,7 +492,7 @@ export class Spawner {
   _obstacle(type, lane, z) {
     const o = this._get(type);
     Object.assign(o, { on: true, flying: false, passed: false, lane, x: LANES[lane], cx: LANES[lane], z,
-      vx: 0, vy: 0, spin: 0, live: true, dropY: 0, boss: false });
+      vx: 0, vy: 0, spin: 0, live: true, dropY: 0, boss: false, base: 0 });
     o.mesh.visible = true;
     o.mesh.position.set(o.x, type === 'barrel' ? 0.45 : type === 'snowball' ? 0.95 : 0, z);
     o.mesh.rotation.set(0, 0, 0);
@@ -523,14 +535,8 @@ export class Spawner {
   // ---------- rows ----------
   // Returns extra spacing to add after this row.
   _row(z, d) {
-    if (this.quiet(d)) {
-      if (this.lift(d) > 0) {
-        // On a wave ride the coins weave across the lanes and sit on the wave.
-        const lane = [1, 0, 1, 2][this.carve++ % 4];
-        for (let k = 0; k < 7; k++) { const cz = z + 3 + k * 2.1; this._coin(LANES[lane], 0.9 + this.lift(-cz), cz); }
-      } else this._coinLine(1, z, 8);
-      return 0;
-    }
+    if (this.lift(d) > 0.98 * this.lift.max) return this._rideRow(z, d);
+    if (this.quiet(d)) { this._coinLine(1, z, 8); return 0; }
     const st = stageAt(d, this.diff);
     const F = new Set(STAGES.slice(0, st + 1).map((s) => s.feature));
     const special = d - this.lastSpecial > 70;
@@ -557,9 +563,13 @@ export class Spawner {
     if (F.has('gull')) types.push('gull');
     let count = 1;
     if (F.has('triple')) count = R() < 0.45 ? 3 : 2;
-    else if (F.has('double')) count = R() < 0.6 ? 2 : 1;
+    else if (F.has('double')) count = R() < 0.75 ? 2 : 1;
     const row = [null, null, null];
-    shuffle([0, 1, 2]).slice(0, count).forEach((l) => { row[l] = pick(types); });
+    // No lane stays open for long: one that has been free for about 3 seconds is blocked first. So
+    // standing still never works, and a seed still always gives the same course.
+    const order = shuffle([0, 1, 2]), stale = speedAt(this.diff, d) * 3;
+    if (d > 60) order.sort((a, b) => (d - this.laneD[b] > stale ? d - this.laneD[b] : 0) - (d - this.laneD[a] > stale ? d - this.laneD[a] : 0));
+    order.slice(0, count).forEach((l) => { row[l] = pick(types); this.laneD[l] = d; });
     // Fairness: never three blocks; one lane must always be passable.
     if (row.filter((t) => t === 'block').length === 3) row[pick([0, 1, 2])] = pick(F.has('gate') ? ['barrier', 'gate'] : ['barrier']);
     row.forEach((t, l) => { if (t) this._obstacle(t, l, z); });
@@ -592,6 +602,18 @@ export class Spawner {
       if (open.length) this._obstacle(pick(['barrier', 'gate']), pick(open), z - 9);
       return 9;
     }
+    return 0;
+  }
+
+  // Wave ride: the coins weave across the lanes, and things the wave picked up block the other lanes.
+  // They lie on the deck until the wave reaches them, then float up to the bot (see _animateObstacle).
+  _rideRow(z, d) {
+    const lane = [1, 0, 1, 2][this.carve++ % 4], y = this.lift(d);
+    for (let k = 0; k < 7; k++) { const cz = z + 3 + k * 2.1; this._coin(LANES[lane], 0.9 + this.lift(-cz), cz); }
+    const put = (type, l) => { const o = this._obstacle(type, l, z); o.base = y; o.hit.y0 += y; o.hit.y1 += y; o.mesh.rotation.y = (R() - 0.5) * 0.3; };
+    const others = shuffle([0, 1, 2].filter((l) => l !== lane));
+    put(R() < 0.6 ? 'buoy' : 'log', others[0]);
+    if (R() < 0.6) put(R() < 0.5 ? 'buoy' : 'log', others[1]);
     return 0;
   }
 
@@ -764,7 +786,7 @@ export class Spawner {
   }
 
   gapFor(d, speed) {
-    return (Math.max(13, 27 - d / 150) + speed * 0.35) * this.diff.gap;
+    return (Math.max(13, 23 - d / 200) + speed * 0.35) * this.diff.gap;
   }
 
   // Build one of every obstacle and compile its shaders up front, so the first
@@ -879,7 +901,7 @@ export class Spawner {
         const lateral = Math.abs(o.cx - player.x) - (h.hw + PHYS.halfW);
         const sameLane = lateral < 0;
         const tight = sameLane
-          ? (h.y0 <= 0.05 && pb.minY - h.y1 < 0.45 && pb.minY > h.y1 - 0.01)
+          ? (h.y0 <= o.base + 0.05 && pb.minY - h.y1 < 0.45 && pb.minY > h.y1 - 0.01)
           : lateral < 0.4;
         if (tight && o.type !== 'crane') on.near(o, Math.sign(o.cx - player.x) || 1);
         else if (!sameLane && lateral < 2.6) on.pass?.(o, o.cx - player.x);     // heard rushing past in its lane
@@ -891,7 +913,12 @@ export class Spawner {
   }
 
   _animateObstacle(o, ctx, on, pz, speed, t, dt) {
-    if (o.type === 'barrel') {
+    if (o.base > 0) {
+      // Lifted by the wave as it arrives, then rocking on it.
+      const u = Math.min(1, Math.max(0, (9 - (pz - o.z)) / 5));
+      o.mesh.position.y = o.base * u * u * (3 - 2 * u);
+      o.mesh.rotation.z = Math.sin(t * 2.6 + o.z) * 0.12 * u;
+    } else if (o.type === 'barrel') {
       if (!o.rolling && pz - o.z < 75) o.rolling = true;
       if (o.rolling) {
         o.z += BARREL_SPEED * dt;
