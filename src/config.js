@@ -2,7 +2,7 @@
 // The player runs toward -Z; lane 0 is on the left of the screen.
 
 // Shown in Settings. Keep in step with VERSION in sw.js.
-export const APP_VERSION = 'v64';
+export const APP_VERSION = 'v65';
 
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
@@ -24,7 +24,7 @@ export const DIFFICULTY = {
 };
 
 // Tutorial: slow, roomy, and every obstacle type arrives early so each hint shows once.
-export const TUTORIAL = { label: 'Tutorial', start: 9, rise: 5, ease: 2400, linear: 0.0004, unlock: 0.3, startStage: 0, gap: 1.45 };
+export const TUTORIAL = { label: 'Tutorial', start: 9, rise: 5, ease: 2400, linear: 0.0004, unlock: 0.45, startStage: 0, gap: 1.45 };
 
 export function speedAt(diff, d) {
   return diff.start + diff.rise * (1 - Math.exp(-d / diff.ease)) + diff.linear * d;
@@ -44,15 +44,15 @@ export const PHYS = {
 // Each stage unlocks one feature at a distance (times the difficulty's unlock factor).
 export const STAGES = [
   { at: 0, feature: 'basic', text: '' },
-  { at: 250, feature: 'gate', text: 'High bars ahead: slide under!' },
-  { at: 450, feature: 'gap', text: 'Broken planks: jump the gaps!' },
-  { at: 600, feature: 'gull', text: 'Seagulls! Slide under the flock' },
-  { at: 700, feature: 'double', text: 'Double rows unlocked' },
-  { at: 900, feature: 'barrel', text: 'Rolling barrels incoming!' },
-  { at: 1150, feature: 'triple', text: 'Triple rows unlocked' },
-  { at: 1350, feature: 'crane', text: 'Watch the crane: slide under the net!' },
-  { at: 1600, feature: 'tight', text: 'Tight combos unlocked' },
-  { at: 1800, feature: 'ship', text: 'Ships ahoy! Watch for the red warning' },
+  { at: 120, feature: 'gate', text: 'High bars ahead: slide under!' },
+  { at: 180, feature: 'double', text: 'Double rows unlocked' },
+  { at: 320, feature: 'gap', text: 'Broken planks: jump the gaps!' },
+  { at: 450, feature: 'gull', text: 'Seagulls! Slide under the flock' },
+  { at: 560, feature: 'triple', text: 'Triple rows unlocked' },
+  { at: 700, feature: 'barrel', text: 'Rolling barrels incoming!' },
+  { at: 1000, feature: 'crane', text: 'Watch the crane: slide under the net!' },
+  { at: 1500, feature: 'tight', text: 'Tight combos unlocked' },
+  { at: 1700, feature: 'ship', text: 'Ships ahoy! Watch for the red warning' },
 ];
 
 export const MILESTONE_EVERY = 500;

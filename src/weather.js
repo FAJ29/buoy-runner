@@ -5,6 +5,16 @@ const RAIN_N = 260, SNOW_N = 320;
 const BOX = { x: 9, y: 7, z0: -2, z1: -24 };   // camera space: in front of the lens
 const rnd = (a, b) => a + Math.random() * (b - a);
 
+// A soft round flake: without a picture, points are drawn as squares.
+function flakeTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d'), r = g.createRadialGradient(16, 16, 3, 16, 16, 15);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.55, 'rgba(255,255,255,0.85)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+}
+
 export class Weather {
   constructor(scene, camera, world) {
     this.scene = scene;
@@ -23,7 +33,7 @@ export class Weather {
     const sp = new Float32Array(SNOW_N * 3);
     this.snow = new THREE.Points(
       new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(sp, 3)),
-      new THREE.PointsMaterial({ color: '#ffffff', size: 0.11, transparent: true, opacity: 0, depthWrite: false }),
+      new THREE.PointsMaterial({ color: '#ffffff', size: 0.15, map: flakeTexture(), transparent: true, opacity: 0, depthWrite: false }),
     );
     this.flakes = Array.from({ length: SNOW_N }, () => ({ x: rnd(-BOX.x, BOX.x), y: rnd(-BOX.y, BOX.y), z: rnd(BOX.z1, BOX.z0), ph: rnd(0, 6) }));
     for (const o of [this.rain, this.snow]) { o.frustumCulled = false; o.visible = false; o.renderOrder = 5; camera.add(o); }

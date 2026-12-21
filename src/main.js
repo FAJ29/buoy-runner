@@ -20,6 +20,7 @@ import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
 import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow, GUT, gutAt, gutIn, gutUnder, gutStart, Gut, chargeAt } from './ride.js';
+import { dealRoute, routePieces } from './route.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
@@ -229,6 +230,7 @@ function setRivals() {
 const rideNow = () => (g.mode === 'tutorial' ? 0 : rideLift(g.distance));
 spawner.zone = (d) => (g.mode === 'tutorial' ? '' : zoneAt(d));
 spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
+spawner.lift.max = RIDE.height;
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
 const taps = new Taps(scene, camera, sparks, {
   zap(orb, kind) {
@@ -325,12 +327,14 @@ const getBest = () => Math.max(Number(store.get(bestKey(), 0)) || 0, g.runDiffKe
 
 // Milestone camera swoops need an empty stretch of track, so no obstacles spawn there.
 function quietZone(d) {
-  if (g.mode !== 'tutorial' && bossAt(d, 45) >= 0) return true;
-  if (g.mode !== 'tutorial' && rideAt(d, 30) >= 0) return true;      // a wave ride has only coins     // the drone's stretch has its own obstacles
+  if (g.mode !== 'tutorial' && bossAt(d, -15, 5) >= 0) return true;       // normal rows run on while the drone flies in
+  if (g.mode !== 'tutorial' && rideAt(d, 14) >= 0) return true;      // the wave ride and the drone's stretch have their own obstacles
   const k = Math.round(d / MILESTONE_EVERY);
   if (k < 1) return false;
   const m = k * MILESTONE_EVERY;
-  return d > m - 8 && d < m + 2.6 * speedAt(diff(), m) + 6;
+  // Close to the wave or the drone there is no swoop (the whale leaps at the side instead): two quiet stretches in a row are dull.
+  if (g.mode !== 'tutorial' && (rideAt(m, 150) >= 0 || bossAt(m, 150) >= 0)) return false;
+  return d > m - 2 && d < m + 2.2 * speedAt(diff(), m) + 6;
 }
 
 const SCREENS = ['loading', 'welcome', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'];
@@ -351,7 +355,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, chargeK: -1, chargeT: 0, crunchT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, jetOff: -1, chain: 0, chainT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, chargeK: -1, chargeT: 0, crunchT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -363,6 +367,7 @@ function newRun() {
   g.best = getBest();
   for (const k in g.powers) g.powers[k] = 0;
   g.speed = diff().start;
+  dealRoute(g.seed);
   player.reset();
   world.reset(0);
   spawner.reset(diff(), quietZone, g.seed);
@@ -544,13 +549,16 @@ function currents(dt) {
   }
 }
 
-// Jet ski: nothing stops it. An obstacle is a ramp: up it goes, with a flip and a few coins.
-const RAMP_KNOCK = new Set(['barrier', 'gate', 'block', 'barrel', 'crane', 'gull', 'snowball']);      // not ship, hole, bolt, tentacle
+// Jet ski: an obstacle is a ramp: up it goes, with a flip and coins, more for each ramp in a row.
+// A container is the exception: it ends the ride.
+const RAMP_KNOCK = new Set(['barrier', 'gate', 'barrel', 'crane', 'gull', 'snowball']);      // not ship, hole, bolt, tentacle
 function jetEvents(dt) {
   const k = g.mode === 'tutorial' ? -1 : jetAt(g.distance);
+  if (k >= 0 && k === g.jetOff) return;                    // thrown off this one: run on
+  if (g.chainT > 0 && (g.chainT -= dt) <= 0) g.chain = 0;
   if (k >= 0 && g.jetK !== k) {
-    g.jetK = k; g.ramps = 0;
-    toast('🚤 Jet ski! Hit anything: it is a ramp', 2.6);
+    g.jetK = k; g.ramps = 0; g.chain = 0;
+    toast('🚤 Jet ski! Hit the ramps, miss the containers', 2.6);
     audio.horn();
     g.lens = Math.max(g.lens || 0, 0.5);
   } else if (k < 0 && g.jetK >= 0) {
@@ -566,6 +574,17 @@ function jetEvents(dt) {
   }
 }
 function jetRamp(o) {
+  if (o.type === 'block') {
+    knock(o, false);
+    o.vx *= 2.4;                       // well out of the camera's way
+    g.jetOff = g.jetK; g.jetK = -1;
+    g.powers.shield = Math.max(g.powers.shield, 1.5);
+    g.shake = Math.max(g.shake, 0.4);
+    endFlow();
+    buzz([30, 30, 30]);
+    toast(`Thrown off! ${g.ramps} ramps`, 2);
+    return;
+  }
   if (RAMP_KNOCK.has(o.type) && !o.flying) knock(o, false);
   else o.live = false;                  // ships, holes and the like: sail over, leave them be
   if (player.grounded || player.vy < 4) {
@@ -574,8 +593,11 @@ function jetRamp(o) {
     player.sliding = 0;
     player.play('flip');
     g.ramps++; g.tally.ramps++;
-    g.coins += JET.ramp;
-    g.score += 60 * mult();
+    g.chain = Math.min(JET.chainMax, g.chain + 1); g.chainT = JET.chainTime;
+    const pay = JET.ramp + JET.chain * (g.chain - 1);
+    g.coins += pay;
+    g.score += 60 * g.chain * mult();
+    popup(g.chain > 1 ? `Ramp ×${g.chain}! +${pay}` : `Ramp! +${pay}`);
     addFlow();
     g.shake = Math.max(g.shake, 0.25);
     buzz(20);
@@ -1813,7 +1835,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { pace, probeScreen, rivals, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
