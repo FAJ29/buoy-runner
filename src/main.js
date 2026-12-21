@@ -330,7 +330,7 @@ function quietZone(d) {
   if (g.mode !== 'tutorial' && bossAt(d, -15, 5) >= 0) return true;       // normal rows run on while the drone flies in
   if (g.mode !== 'tutorial' && rideAt(d, 14) >= 0) return true;      // the wave ride and the drone's stretch have their own obstacles
   const k = Math.round(d / MILESTONE_EVERY);
-  if (k < 1) return false;
+  if (k < 1 || k % 2) return false;      // the swoop comes every 1000 m; at 500, 1500 ... the whale leaps at the side and the run goes on
   const m = k * MILESTONE_EVERY;
   // Close to the wave or the drone there is no swoop (the whale leaps at the side instead): two quiet stretches in a row are dull.
   if (g.mode !== 'tutorial' && (rideAt(m, 150) >= 0 || bossAt(m, 150) >= 0)) return false;
@@ -1640,7 +1640,7 @@ function update(rawDt) {
         toast(`${g.nextMilestone} m!`, 1.4);
         audio.milestone();
         if (g.diveA > 0 || g.gutA > 0) { /* no whale under the sea or inside the kraken */ }
-        else if (!settings.reduceMotion && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
+        else if (!settings.reduceMotion && g.nextMilestone % (2 * MILESTONE_EVERY) === 0 && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
         else { scenery.breach('side', player.z, g.speed); audio.whale(); watchObj(scenery.whale, 2.4); }
         g.nextMilestone += MILESTONE_EVERY;
       }

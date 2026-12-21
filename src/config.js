@@ -2,7 +2,7 @@
 // The player runs toward -Z; lane 0 is on the left of the screen.
 
 // Shown in Settings. Keep in step with VERSION in sw.js.
-export const APP_VERSION = 'v65';
+export const APP_VERSION = 'v66';
 
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
@@ -39,6 +39,29 @@ export const PHYS = {
   slideH: 0.7,
   halfW: 0.42,
   halfD: 0.35,
+};
+
+// Hitboxes relative to the obstacle's position (lane centre, deck level).
+export const HIT = {
+  barrier: { hw: 0.95, y0: 0, y1: 0.65, hd: 0.2 },   // jump over
+  gate: { hw: 0.95, y0: 1.0, y1: 2.6, hd: 0.12 },    // slide under
+  block: { hw: 0.95, y0: 0, y1: 2.4, hd: 1.5 },      // change lane
+  gap: { hw: 0.95, y0: -2, y1: 0.05, hd: 1.0 },      // jump the hole
+  barrel: { hw: 0.5, y0: 0, y1: 0.9, hd: 0.45 },     // rolls toward you: jump or dodge
+  crane: { hw: 0.65, y0: 0.9, y1: 2.2, hd: 0.3 },    // swinging net: slide under or time it
+  ship: { hw: 1, y0: 0, y1: 1.2, hd: 1.3 },          // wreck across 1-2 lanes: dodge or jump
+  tsunami: { hw: 1, y0: -2, y1: 0.05, hd: 1.5 },     // a big wave smashes 1-2 lanes away: dodge or jump the hole
+  gull: { hw: 0.95, y0: 0.85, y1: 2.2, hd: 0.7 },    // low flock of seagulls: slide under or dodge
+  snowball: { hw: 0.9, y0: 0, y1: 1.9, hd: 0.9 },    // snow only: giant snowball rolls at you, dodge it
+  bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },
+  tentacle: { hw: 0.95, y0: 0, y1: 1.7, hd: 0.9 },
+  acid: { hw: 0.95, y0: 0, y1: 5, hd: 0.9 },        // inside the kraken: an acid geyser bursts from the glowing lane: dodge
+  turbine: { hw: 3.4, y0: 0, y1: 0.68, hd: 0.36 },  // inside the kraken: a swallowed wind turbine tower lies across the bridge: jump
+  solar: { hw: 3.4, y0: 1.05, y1: 3.0, hd: 0.5 },   // inside the kraken: a torn floating-solar raft hangs across the bridge: slide under
+  rig: { hw: 0.95, y0: 0, y1: 4.2, hd: 0.55 },      // inside the kraken: a bent oil-rig leg stands in one lane: dodge
+  log: { hw: 0.95, y0: 0, y1: 0.6, hd: 0.3 },       // wave ride: driftwood, jump
+  buoy: { hw: 0.7, y0: 0, y1: 2.6, hd: 0.6 },       // wave ride: a mooring buoy that broke loose, dodge
+  wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
 };
 
 // Each stage unlocks one feature at a distance (times the difficulty's unlock factor).

@@ -1,36 +1,15 @@
 // Obstacles, coins and power-up pickups: spawning, pooling, collisions and
 // near-miss detection. Meshes are pooled: hidden and reused, never re-created in play.
 import * as THREE from 'three';
-import { LANES, STAGES, POWERS, PHYS, speedAt } from './config.js';
+import { LANES, STAGES, POWERS, PHYS, HIT, speedAt } from './config.js';
+import { dealPattern, MIN_ROW_TIME } from './patterns.js';
 import { rng, randomSeed } from './meta.js';
 import { box, rbox, hull, strut, cyl, cone, blob, tube, merged, vcMaterial } from './geo.js';
 import { bendObject } from './bend.js';
 
-// Hitboxes relative to the obstacle's position (lane centre, deck level).
-const HIT = {
-  barrier: { hw: 0.95, y0: 0, y1: 0.65, hd: 0.2 },   // jump over
-  gate: { hw: 0.95, y0: 1.0, y1: 2.6, hd: 0.12 },    // slide under
-  block: { hw: 0.95, y0: 0, y1: 2.4, hd: 1.5 },      // change lane
-  gap: { hw: 0.95, y0: -2, y1: 0.05, hd: 1.0 },      // jump the hole
-  barrel: { hw: 0.5, y0: 0, y1: 0.9, hd: 0.45 },     // rolls toward you: jump or dodge
-  crane: { hw: 0.65, y0: 0.9, y1: 2.2, hd: 0.3 },    // swinging net: slide under or time it
-  ship: { hw: 1, y0: 0, y1: 1.2, hd: 1.3 },          // wreck across 1-2 lanes: dodge or jump
-  tsunami: { hw: 1, y0: -2, y1: 0.05, hd: 1.5 },     // a big wave smashes 1-2 lanes away: dodge or jump the hole
-  gull: { hw: 0.95, y0: 0.85, y1: 2.2, hd: 0.7 },    // low flock of seagulls: slide under or dodge
-  snowball: { hw: 0.9, y0: 0, y1: 1.9, hd: 0.9 },    // snow only: giant snowball rolls at you, dodge it
-  bolt: { hw: 0.95, y0: 0, y1: 5, hd: 1.0 },
-  tentacle: { hw: 0.95, y0: 0, y1: 1.7, hd: 0.9 },
-  acid: { hw: 0.95, y0: 0, y1: 5, hd: 0.9 },        // inside the kraken: an acid geyser bursts from the glowing lane: dodge
-  turbine: { hw: 3.4, y0: 0, y1: 0.68, hd: 0.36 },  // inside the kraken: a swallowed wind turbine tower lies across the bridge: jump
-  solar: { hw: 3.4, y0: 1.05, y1: 3.0, hd: 0.5 },   // inside the kraken: a torn floating-solar raft hangs across the bridge: slide under
-  rig: { hw: 0.95, y0: 0, y1: 4.2, hd: 0.55 },      // inside the kraken: a bent oil-rig leg stands in one lane: dodge
-  log: { hw: 0.95, y0: 0, y1: 0.6, hd: 0.3 },       // wave ride: driftwood, jump
-  buoy: { hw: 0.7, y0: 0, y1: 2.6, hd: 0.6 },       // wave ride: a mooring buoy that broke loose, dodge
-  wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
-};
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 12, gate: 8, block: 12, gap: 8, barrel: 5, crane: 2, ship: 2, gull: 8, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 3, solar: 3, rig: 8, log: 6, buoy: 8 };
+const POOL = { barrier: 18, gate: 14, block: 16, gap: 12, barrel: 5, crane: 2, ship: 2, gull: 12, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 5, solar: 5, rig: 8, log: 12, buoy: 12 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;
 const ACID_STRIKE = 1.3;   // seconds before you reach it that the geyser bursts   // seconds before you reach it that the bolt lands
@@ -110,18 +89,27 @@ function gullMeshes() {
   const SPOTS = [[-0.45, 1.35, 0], [0.4, 1.6, 0.6], [0.05, 1.15, 1.1]];
   // The three bodies are one mesh (one draw call, not three); only the wings move on their own.
   g.add(new THREE.Mesh(merged(SPOTS.map(([x, y, z]) => bodyGeo.clone().scale(1.5, 1.5, 1.5).translate(x, y, z))), vcMaterial));
-  for (const [x, y, z] of SPOTS) {
-    const b = new THREE.Group();
-    const wl = new THREE.Mesh(wingGeo, vcMaterial), wr = new THREE.Mesh(wingGeo, vcMaterial);
-    wr.scale.x = -1;
-    b.add(wl, wr);
-    b.position.set(x, y, z);
-    b.scale.setScalar(1.5);
-    b.userData = { wl, wr, y, ph: Math.random() * 6 };
-    g.add(b);
-    g.userData.birds.push(b);
-  }
+  // All six wings are one instanced mesh: a flock is two draw calls.
+  const wings = new THREE.InstancedMesh(wingGeo, vcMaterial, 6);
+  wings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  wings.frustumCulled = false;
+  g.add(wings);
+  g.userData.wings = wings;
+  g.userData.birds = SPOTS.map(([x, y, z]) => ({ x, y, z, ph: Math.random() * 6 }));
+  flapWings(g, 0);
   return g;
+}
+
+const _wm = new THREE.Matrix4(), _wq = new THREE.Quaternion(), _we = new THREE.Euler(0, 0, 0, 'ZYX'), _wp = new THREE.Vector3(), _ws = new THREE.Vector3(1.5, 1.5, 1.5);
+function flapWings(g, t) {
+  const { birds, wings } = g.userData;
+  for (let i = 0; i < birds.length; i++) {
+    const b = birds[i], f = Math.sin(t * 14 + b.ph) * 0.7;
+    _wp.set(b.x, b.y, b.z);
+    wings.setMatrixAt(i * 2, _wm.compose(_wp, _wq.setFromEuler(_we.set(0, 0, f)), _ws));
+    wings.setMatrixAt(i * 2 + 1, _wm.compose(_wp, _wq.setFromEuler(_we.set(0, Math.PI, -f)), _ws));      // the other side: turned round, not mirrored
+  }
+  wings.instanceMatrix.needsUpdate = true;
 }
 
 // Kraken arm: a red strip over the lanes it will hit (the warning) and the arm, hinged at the deck edge.
@@ -414,7 +402,8 @@ export class Spawner {
     R = rng(seed || randomSeed());
     this.diff = diff;
     this.carve = 0;
-    this.laneD = [0, 0, 0];   // where each lane was last blocked
+    this.pat = null;          // the pattern that is running
+    this.recent = [];         // names of the last few, so none comes back soon
     this.calm = false;        // the kraken has let go: the rest of the dive is clear
     this.quiet = quiet;   // quiet(d) -> true where no obstacles may spawn (milestone swoops)
     for (const o of this.obstacles) this._release(o);
@@ -479,7 +468,8 @@ export class Spawner {
       } else {
         mesh = new THREE.Mesh(this.geos[type], vcMaterial);
       }
-      mesh.traverse((m) => { if (m.isMesh) m.castShadow = type !== 'gap' && type !== 'tsunami'; });
+      // The gulls' wings cast none: an instanced caster needs a shadow shader of its own, built mid-run.
+      mesh.traverse((m) => { if (m.isMesh) m.castShadow = type !== 'gap' && type !== 'tsunami' && !m.isInstancedMesh; });
       bendObject(mesh);
       this.scene.add(mesh);
       o.mesh = mesh;
@@ -535,13 +525,14 @@ export class Spawner {
   // ---------- rows ----------
   // Returns extra spacing to add after this row.
   _row(z, d) {
-    if (this.lift(d) > 0.98 * this.lift.max) return this._rideRow(z, d);
-    if (this.quiet(d)) { this._coinLine(1, z, 8); return 0; }
+    if (this.lift(d) > 0.98 * this.lift.max) { this.pat = null; return this._rideRow(z, d); }
+    if (this.quiet(d)) { this.pat = null; this._coinLine(1, z, 8); return 0; }
+    if (this.pat && !this.zone(d).match(/gut|dive/)) return this._patternRow(z, d);      // finish the pattern first
     const st = stageAt(d, this.diff);
     const F = new Set(STAGES.slice(0, st + 1).map((s) => s.feature));
     const special = d - this.lastSpecial > 70;
-    const r = R();
-    const w = this.weatherAt(d), wr = R();
+    const r = R() * 0.75, w = this.weatherAt(d), wr = R() * 0.75;      // special rows come between two patterns
+    if (this.zone(d) === 'gut' || this.zone(d) === 'dive') this.pat = null;
     if (this.zone(d) === 'gut') return this._gutRow(z, d);
     if (this.zone(d) === 'dive') {
       // The dive: the kraken's arms, one after another, until it lets go (calm). Then only coins.
@@ -557,52 +548,32 @@ export class Spawner {
     if (special && F.has('crane') && r < 0.26) return this._craneRow(z, d);
     if (special && F.has('barrel') && r < 0.4) return this._barrelRow(z, d);
 
-    const types = ['barrier', 'block'];
-    if (F.has('gate')) types.push('gate');
-    if (F.has('gap')) types.push('gap');
-    if (F.has('gull')) types.push('gull');
-    let count = 1;
-    if (F.has('triple')) count = R() < 0.45 ? 3 : 2;
-    else if (F.has('double')) count = R() < 0.75 ? 2 : 1;
-    const row = [null, null, null];
-    // No lane stays open for long: one that has been free for about 3 seconds is blocked first. So
-    // standing still never works, and a seed still always gives the same course.
-    const order = shuffle([0, 1, 2]), stale = speedAt(this.diff, d) * 3;
-    if (d > 60) order.sort((a, b) => (d - this.laneD[b] > stale ? d - this.laneD[b] : 0) - (d - this.laneD[a] > stale ? d - this.laneD[a] : 0));
-    order.slice(0, count).forEach((l) => { row[l] = pick(types); this.laneD[l] = d; });
-    // Fairness: never three blocks; one lane must always be passable.
-    if (row.filter((t) => t === 'block').length === 3) row[pick([0, 1, 2])] = pick(F.has('gate') ? ['barrier', 'gate'] : ['barrier']);
-    row.forEach((t, l) => { if (t) this._obstacle(t, l, z); });
+    this.pat = dealPattern(R, d, F, this.diff.unlock, this.recent);
+    return this._patternRow(z, d);
+  }
 
-    // Coins: a line, an arc over a barrier or gap, or a low line through a gate.
-    const lanes = shuffle([0, 1, 2]).filter((l) => row[l] !== 'block');
-    const cl = lanes[0];
-    if (cl !== undefined && R() < 0.85) {
-      const x = LANES[cl];
-      if (row[cl] === 'barrier' || row[cl] === 'gap') {
-        for (let k = -3; k <= 3; k++) this._coin(x, 0.9 + 1.0 * (1 - (k / 3.6) ** 2), z + k * 1.7);
-      } else if (row[cl] === 'gate') {
-        for (let k = -2; k <= 2; k++) this._coin(x, 0.55, z + k * 1.8);
-      } else {
-        this._coinLine(cl, z);
-      }
+  // One row of the pattern that is running (patterns.js). Returns the extra spacing its beat asks for.
+  _patternRow(z, d) {
+    const { p, flip } = this.pat, row = p.rows[this.pat.i++], side = (l) => (flip ? 2 - l : l);
+    if (this.pat.i >= p.rows.length) this.pat = null;
+    let free = null;
+    for (let l = 0; l < 3; l++) {
+      const type = row.cells[l];
+      if (type) this._obstacle(type, side(l), z); else if (l !== row.coin) free = side(l);
     }
-
-    if (d > this.nextPickup) {
-      const free = [0, 1, 2].filter((l) => row[l] === null && l !== cl);
-      if (free.length) {
-        this._pickup(pick(free), z);
-        this.nextPickup = d + 300 + R() * 250;
-      }
+    // Coins: a line, an arc over something to jump, or a low line under something to slide under.
+    // Over an obstacle beside a free lane they come closer together: more for the harder way.
+    const on = row.cells[row.coin], x = LANES[side(row.coin)], rich = on && row.cells.includes(null);
+    const n = rich ? 4 : 3, step = rich ? 1.25 : 1.7;
+    if (!on) this._coinLine(side(row.coin), z, 5);
+    else if (on === 'barrier' || on === 'gap') for (let k = -n; k <= n; k++) this._coin(x, 0.9 + 1.0 * (1 - (k * step / 6.1) ** 2), z + k * step);
+    else for (let k = -n + 1; k < n; k++) this._coin(x, 0.55, z + k * step);
+    if (free !== null && d > this.nextPickup) {
+      this._pickup(free, z);
+      this.nextPickup = d + 300 + R() * 250;
     }
-
-    // Tight combo: a second, single obstacle shortly after, in a lane that was open.
-    if (F.has('tight') && R() < 0.35) {
-      const open = [0, 1, 2].filter((l) => row[l] === null);
-      if (open.length) this._obstacle(pick(['barrier', 'gate']), pick(open), z - 9);
-      return 9;
-    }
-    return 0;
+    const v = speedAt(this.diff, d), gap = this.gapFor(d, v);
+    return Math.max(row.beat * gap, MIN_ROW_TIME * v) - gap;
   }
 
   // Wave ride: the coins weave across the lanes, and things the wave picked up block the other lanes.
@@ -940,11 +911,7 @@ export class Spawner {
         o.mesh.rotation.x += (SNOWBALL_SPEED / 0.95) * dt;
       }
     } else if (o.type === 'gull') {
-      for (const b of o.mesh.userData.birds) {
-        const u = b.userData;
-        const f = Math.sin(t * 14 + u.ph) * 0.7;
-        u.wl.rotation.z = f; u.wr.rotation.z = -f;
-      }
+      if (pz - o.z < 70) flapWings(o.mesh, t);
       if (pz - o.z < 40) { o.z += 3 * dt; o.mesh.position.z = o.z; }   // they flap toward you
     } else if (o.type === 'tentacle') {
       const u = o.mesh.userData;
