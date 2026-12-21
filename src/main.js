@@ -13,6 +13,7 @@ import * as pwa from './pwa.js';
 import { bendObject, updateBend } from './bend.js';
 import { buildBot } from './botmodel.js';
 import { Post } from './post.js';
+import { Pace } from './pace.js';
 import { Water, WATER_Y } from './water.js';
 import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
@@ -77,8 +78,13 @@ const LADDER = [
   { ratio: 1, shadow: 0, bloom: false, low: true },
 ];
 const BATTERY = LADDER[7];
-// Auto remembers the rung a phone needed, and each launch tries one rung better again.
-let autoLevel = clamp((Number(settings.autoLevel) || 0) - 1, 0, LADDER.length - 1);
+// Auto remembers the rung a phone needed. Every fifth launch without a step down tries one rung better
+// (trying at every launch made the first run after each launch the slow one).
+let autoLevel = clamp(Number(settings.autoLevel) || 0, 0, LADDER.length - 1);
+settings.autoWait = autoLevel > 0 ? (Number(settings.autoWait) || 0) + 1 : 0;
+if (settings.autoWait >= 5) { settings.autoWait = 0; autoLevel--; settings.autoLevel = autoLevel; }
+saveSettings();
+const pace = new Pace(settings.pace);      // resolution within a rung, frame by frame
 const SHARP = { ratio: 3, shadow: 2048, bloom: true };
 const Q = () => (settings.graphics === 'sharp' ? SHARP : settings.graphics === 'battery' ? BATTERY : LADDER[autoLevel]);
 const quality = { shadowSize: params.has('noshadows') ? 0 : Q().shadow };
@@ -108,7 +114,8 @@ function drawFrame(cam = camera) {
   if (Q().low) renderer.render(scene, cam); else post.render(scene, cam);
 }
 
-// Auto mode watchdog: average fps over 2 s windows of play; two slow windows in a row step down a rung.
+// Auto mode watchdog: average fps over 2 s windows of play. When two slow windows in a row come with the
+// resolution already at its lowest (pace.js), the next Play gets a lower rung, two at most per run.
 const watch = { t: 0, frames: 0, bad: 0, grace: 0 };
 function watchFps(rawMs) {
   if (settings.graphics !== 'auto' || g.state !== 'playing' || rawMs > 250) { watch.t = 0; watch.frames = 0; return; }
@@ -118,29 +125,34 @@ function watchFps(rawMs) {
   const fps = 1000 * watch.frames / watch.t;
   watch.t = 0; watch.frames = 0;
   watch.fps = fps;
-  watch.bad = fps < 55 ? watch.bad + 1 : 0;
-  if (watch.bad >= 2 && (pendingLevel ?? autoLevel) < LADDER.length - 1) {
+  watch.bad = fps < 917 / pace.target && (Q().low || pace.atFloor) ? watch.bad + 1 : 0;      // 55 on a 60 Hz screen
+  if (watch.bad >= 2 && (pendingLevel ?? autoLevel) < LADDER.length - 1 && pendingSteps < 2) {
     watch.bad = 0;
     watch.grace = 1500;                    // let the change settle before measuring again
+    pendingSteps++;
     // Skip rungs that would look the same on this screen (a ratio cap above what the screen has).
     const sig = (q) => [Math.min(window.devicePixelRatio || 1, q.ratio), q.shadow, q.bloom, !!q.low].join();
-    const before = sig(LADDER[autoLevel]);
     let next = pendingLevel ?? autoLevel;
+    const before = sig(LADDER[next]);
     do next++; while (next < LADDER.length - 1 && sig(LADDER[next]) === before);
     // Not applied now: a change of resolution, shadows or shader quality rebuilds GPU state and stalls the
     // frame. It waits for the next Play, pause or game over (applyPendingQuality), where warmAll follows.
     pendingLevel = next;
     settings.autoLevel = next;
+    settings.autoWait = 0;
     saveSettings();
     if (DEBUG) console.log(`[buoy] auto graphics: ${fps.toFixed(0)} fps, rung ${next} from the next Play or pause`, LADDER[next]);
   }
 }
+let pendingSteps = 0, runLevel = 0;      // runLevel: the rung this run was played on
 let pendingLevel = null;
 // Applies a step-down the watchdog asked for. Call only where nothing is moving (Play, pause, game over).
 function applyPendingQuality() {
   if (pendingLevel === null) return false;
+  const before = targetRatio();
   autoLevel = pendingLevel;
-  pendingLevel = null;
+  pendingLevel = null; pendingSteps = 0;
+  pace.rescale(before, targetRatio());
   applyQuality();
   return true;
 }
@@ -393,6 +405,10 @@ function startRun(mode = g.mode) {
   audio.unlock();
   audio.setPaused(false);
   applyPendingQuality();
+  runLevel = autoLevel;
+  pace.startRun();
+  Object.assign(lag, { count: 0, worst: 0, at: 0, zone: '' });
+  watch.bad = 0;
   warmAll();          // behind the Play press: everything the run can show is ready before the first step
   newRun();
   g.introT = 0;
@@ -422,6 +438,8 @@ function pause(on) {
   if (on && (g.state === 'playing' || g.state === 'intro')) {
     g.pausedFrom = g.state;
     setState('paused', 'pause');
+    missions.flush();                  // the app may be closed from here
+    settings.pace = pace.save(); saveSettings();
     if (applyPendingQuality()) warmAll();
     audio.setPaused(true);
   } else if (!on && g.state === 'paused') {
@@ -692,6 +710,10 @@ function gameOver() {
   postWorld();
   g.overT = 0;
   if (applyPendingQuality()) warmAll();
+  settings.pace = pace.save();
+  settings.lag = g.mode === 'tutorial' ? settings.lag : { ...lag };
+  saveSettings();
+  if (pace.drops) probeScreen();
   spawner.clearNear(player.z, 14);
   audio.startMusic('menu');   // no silent gap after a run
   if (g.isBest) audio.newBest();
@@ -860,11 +882,17 @@ $('set_reduce').onchange = (e) => { settings.reduceMotion = e.target.checked; sa
 $('set_graphics').onchange = (e) => {
   settings.graphics = e.target.value;
   autoLevel = 0;
-  settings.autoLevel = 0;
+  settings.autoLevel = 0; settings.autoWait = 0;
+  pendingLevel = null; pendingSteps = 0;
   saveSettings();
   applyQuality();
 };
-function graphicsNote() { $('graphicsNote').textContent = ''; }
+function graphicsNote() {
+  const l = settings.lag, notes = [];
+  if (pace.capped) notes.push('Your phone limits the game to 30 frames a second. Turn off Low Power Mode for smooth motion.');
+  if (settings.showFps && l) notes.push(l.count ? `Last run: ${l.count} late frames, the longest ${l.worst} ms at ${l.at} m (${l.zone}).` : 'Last run: no late frames.');
+  $('graphicsNote').textContent = notes.join(' ');
+}
 function updateMute() {
   $('muteBtn').textContent = settings.muted ? '🔇' : '🔊';
   $('muteBtn').setAttribute('aria-label', settings.muted ? 'Unmute' : 'Mute');
@@ -979,7 +1007,7 @@ $('trophyBtn').onclick = () => {
 $('shareBtn').onclick = shareRun;
 $('challengeCancel').onclick = () => { challenge = null; if (g.mode === 'challenge') g.mode = 'normal'; refreshMenu(); };
 $('set_vibrate').onchange = (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(30); };
-$('set_fps').onchange = (e) => { settings.showFps = e.target.checked; saveSettings(); $('fps').classList.toggle('hidden', !showFps()); };
+$('set_fps').onchange = (e) => { settings.showFps = e.target.checked; saveSettings(); $('fps').classList.toggle('hidden', !showFps()); graphicsNote(); };
 $('set_loud').onchange = (e) => { settings.loud = e.target.checked; saveSettings(); pwa.setAudioMode(settings.loud); };
 $('copySave').onclick = async () => {
   const code = exportSave();
@@ -1690,30 +1718,48 @@ function update(rawDt) {
   pu.uFlash.value = weather.flash * 0.25;
   const sat = g.state === 'dying' || g.state === 'revive' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;
   pu.uSaturation.value += (sat - pu.uSaturation.value) * Math.min(1, rawDt * 6);
-  updateResolution(rawDt);
+  g.heavyT = Math.max(0, (g.heavyT || 0) - rawDt);
   updateBend(g.distance, player.z, settings.reduceMotion ? 0.35 : 1);
   updateCamera(rawDt);
 }
 
-// ---------- resolution for heavy moments ----------
-// The scene can be drawn at 70-100% of the screen's resolution with no new buffer and no shader change
-// (post.scale). It drops to 80% for a heavy moment (an impact or a splash on the lens), and a governor
-// lowers it further while frames run long, then raises it again. Locked Maximum keeps 100%.
-const RES = { heavy: 0.8, min: 0.7, slowMs: 18.5, fastMs: 15.5 };
-const res = { ft: 16.7, govern: 1, t: 0 };
-function updateResolution(rawDt) {
-  if (Q().low || settings.graphics === 'sharp') { post.scale = 1; return; }
-  const live = g.state === 'playing' || g.state === 'dying' || g.state === 'intro' || g.state === 'revive';
-  g.heavyT = Math.max(0, (g.heavyT || 0) - rawDt);
-  if (!live) { res.govern = 1; res.t = 0; post.scale = 1; return; }
-  res.ft += (rawDt * 1000 - res.ft) * 0.1;
-  if ((res.t += rawDt) >= 0.5) {
-    res.t = 0;
-    if (res.ft > RES.slowMs) res.govern = Math.max(RES.min, res.govern - 0.05);
-    else if (res.ft < RES.fastMs) res.govern = Math.min(1, res.govern + 0.025);
+// ---------- steady frames ----------
+// Sets the resolution of the next frame from how long the last one took (pace.js). A heavy moment (an impact,
+// a splash on the lens, the wave ride, which fills the view with water) has its own, lower scale.
+// Locked Maximum keeps 100%.
+const lag = { count: 0, worst: 0, at: 0, zone: '' };       // this run's late frames, shown in Settings
+let wasPlaying = false;
+function steadyFrames(ms) {
+  const playing = g.state === 'playing', both = playing && wasPlaying;
+  wasPlaying = playing;
+  if (both && ms < 250 && ms > pace.target * 1.5) {
+    lag.count++;
+    if (ms > lag.worst) { lag.worst = Math.round(ms); lag.at = Math.round(g.distance); lag.zone = g.gutA > 0.5 ? 'gut' : g.diveA > 0.5 ? 'dive' : g.rideA > 0 ? 'wave' : g.zone; }
   }
-  const heavy = g.heavyT > 0 || post.u.uWet.value > 0.3;
-  post.scale = Math.min(res.govern, heavy ? RES.heavy : 1);
+  if (Q().low || settings.graphics === 'sharp') { post.scale = 1; return; }
+  if (g.state === 'paused') return;                        // the picture behind the pause card stays as it is
+  const live = playing || g.state === 'dying' || g.state === 'intro' || g.state === 'revive';
+  if (!live) { post.scale = 1; return; }
+  const heavy = g.heavyT > 0 || g.rideA > 0 || post.u.uWet.value > 0.3;
+  if (both) pace.frame(ms, heavy);
+  post.scale = pace.scale(heavy);
+}
+
+// Measures how often the screen lets the game draw: for a moment the picture stands still and only the
+// time between frames is taken. Done once behind the first menu, and at the end of a run that lagged.
+const probe = { left: 0, ms: [] };
+function probeScreen() { if (!probe.left) { probe.left = 14; probe.ms.length = 0; } }
+// Returns true while the frame must not be drawn.
+function probing(ms) {
+  if (!probe.left) return false;
+  if (g.state === 'intro' || g.state === 'playing' || document.hidden) { probe.left = 0; return false; }
+  if (probe.left <= 11) probe.ms.push(ms);                 // the first ones still carry the last drawn frame
+  if (--probe.left === 0) { probe.ms.sort((a, b) => a - b); const was = pace.capped; pace.setInterval(probe.ms[probe.ms.length >> 1]);
+    settings.pace = pace.save();
+    if (pace.capped && !was && (pendingLevel ?? autoLevel) > runLevel) { pendingLevel = settings.autoLevel = runLevel; }     // the screen was the limit, not the phone
+    saveSettings();
+  }
+  return probe.left > 0;
 }
 
 // ---------- loop ----------
@@ -1724,7 +1770,9 @@ let fpsLast = performance.now(), worstMs = 0, worstShown = 0, worstAt = 0, lateF
 let prevRun = 0, prevDraw = 0, progsAtPlay = 0, buildFlag = '';
 function frame(now) {
   requestAnimationFrame(frame);
-  watchFps(now - last);
+  const rawMs = now - last;
+  watchFps(rawMs);
+  steadyFrames(rawMs);
   pwa.pollGamepads(onInput);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -1733,7 +1781,7 @@ function frame(now) {
   if (player && g.state !== 'paused' && !(DEBUG && window.__buoy.freeze)) update(dt);
   audio.tick();
   const t1 = performance.now();
-  drawFrame();
+  if (!probing(rawMs)) drawFrame();
   const t2 = performance.now();
   if (showFps()) {
     // worst: the longest frame of the last 3 seconds. late: frames over 25 ms since the run began (a hitch you can feel).
@@ -1765,7 +1813,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { rivals, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { pace, probeScreen, rivals, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
@@ -1788,6 +1836,7 @@ new GLTFLoader().load(
     updateBadge();
     runShortcut();
     snapCamera = true;
+    setTimeout(probeScreen, 1200);      // after the load work has settled
   },
   (e) => { if (e.total && e.loaded <= e.total) $('loadText').textContent = `Loading… ${Math.round(100 * e.loaded / e.total)}%`; },  // compressed downloads can report loaded > total
   (err) => {

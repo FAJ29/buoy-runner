@@ -1,5 +1,5 @@
 // Headless performance test. It cannot measure milliseconds on a phone; it counts the things that cause
-// hitches there. Plays a 4 km run on a fixed seed with rain, snow and speed boosts forced on, and fails if,
+// hitches there. Plays a 5.6 km run (through the second dive and the inside of the kraken) on a fixed seed with rain, snow and speed boosts forced on, and fails if,
 // after Play: a shader is compiled, a pool builds a new obstacle, a geometry or texture (render targets
 // included) is created, draw calls or triangles pass their budget, or the game makes too much garbage.
 //
@@ -9,7 +9,7 @@
 import { chromium } from 'playwright';
 
 const BASE = (process.argv[2] || 'http://localhost:8123').replace(/\/$/, '');
-const BUDGET = { calls: 160, triangles: 200000, garbageKBs: 1024, distance: 4000 };
+const BUDGET = { calls: 160, triangles: 200000, garbageKBs: 1024, distance: 5600 };
 const fails = [];
 const fail = (m) => { fails.push(m); console.log('FAIL', m); };
 

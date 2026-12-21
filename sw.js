@@ -1,6 +1,6 @@
 // Buoy Runner service worker: precaches the game so it runs offline.
 // Bump VERSION whenever any precached file changes, or players keep the old copy.
-const VERSION = 'buoy-runner-v63';
+const VERSION = 'buoy-runner-v64';
 
 const PRECACHE = [
   './',
@@ -21,6 +21,7 @@ const PRECACHE = [
   './src/weather.js',
   './src/pwa.js',
   './src/post.js',
+  './src/pace.js',
   './src/water.js',
   './src/atmosphere.js',
   './src/scenery.js',

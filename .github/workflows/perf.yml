@@ -22,5 +22,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Serve the game
         run: python3 -m http.server 8123 >/dev/null 2>&1 &
+      - name: Test the frame-rate keeper
+        run: node tools/pace-test.mjs
       - name: Run the perf test
         run: node tools/perf-test.mjs http://localhost:8123

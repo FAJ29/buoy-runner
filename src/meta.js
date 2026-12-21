@@ -145,15 +145,19 @@ function makeMission(level, avoid) {
 }
 
 export const missions = {
+  // Kept in memory: a run updates it twice a second, and reading and writing storage that often costs frames.
+  // It is written when a mission is done, at the end of a run, and on pause (flush).
+  live: null,
   state() {
-    let s = read(KEYS.missions, null);
+    let s = this.live || read(KEYS.missions, null);
     if (!s || !Array.isArray(s.active) || s.active.length !== 3 || s.active.some((m) => !MISSION_TYPES[m.type])) {
       s = { level: 0, done: 0, active: [] };
       while (s.active.length < 3) s.active.push(makeMission(0, s.active.map((m) => m.type)));
       write(KEYS.missions, s);
     }
-    return s;
+    return (this.live = s);
   },
+  flush() { if (this.live) write(KEYS.missions, this.live); },
   text(m) { return MISSION_TYPES[m.type].text(m.target); },
   scope(m) { return MISSION_TYPES[m.type].scope; },
   // A run starts: progress on one-run missions goes back to zero.
@@ -178,7 +182,7 @@ export const missions = {
         s.active[i] = makeMission(s.level, s.active.map((x) => x.type));
       }
     });
-    write(KEYS.missions, s);
+    if (done.length || delta.runs) write(KEYS.missions, s);
     return done;
   },
 };

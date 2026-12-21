@@ -254,7 +254,8 @@ export class GameAudio {
       this.hum.frequency.setTargetAtTime(z.hum || 98, now, 0.8);
       this.humG.gain.setTargetAtTime(z.humV || 0, now, 0.8);
     }
-    this.amb.gain.setTargetAtTime(on ? 1 : 0.5, now, 0.5);
+    // Only on a change: a call per frame gives the sound thread 60 automation events a second to work through.
+    if (on !== this.ambOn) { this.ambOn = on; this.amb.gain.setTargetAtTime(on ? 1 : 0.5, now, 0.5); }
     // The sea breathes: the wash swells and falls; wind comes in gusts.
     if (now > this.ambT) {
       this.ambT = now + 0.25;

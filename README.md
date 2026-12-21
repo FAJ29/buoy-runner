@@ -101,8 +101,8 @@ New to the game? Press **Tutorial** on the start screen.
 ## Settings
 
 - Volume, music and sound effects, Mute, and **Reduce motion** (no camera swoops, gentler bends).
-- **Graphics:** *Maximum (adapts if slow)* is the default. It starts at full quality and steps the resolution down if the frame rate falls under 55 fps. *Maximum, locked* never steps down. *Battery saver* turns the effects off.
-- **Show frame rate:** shows fps, render scale, quality step, resolution and the worst frame (split into the game's own work and the hand-off to the graphics chip) during a run.
+- **Graphics:** *Maximum (adapts if slow)* is the default. It starts at full quality. If frames run late it lowers the resolution within a second, remembers what the phone can hold for the next runs and launches, and tries a sharper picture again after clean runs. *Maximum, locked* never steps down. *Battery saver* turns the effects off.
+- **Show frame rate:** shows fps, render scale, quality step, resolution and the worst frame (split into the game's own work and the hand-off to the graphics chip) during a run. Settings then also shows the last run's late frames and where the longest one was.
 - iPhone: **Play sound even when the silent switch is on**.
 - **Save code:** copy it to move your coins, skins and trophies to another device.
 
