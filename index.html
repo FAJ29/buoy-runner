@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-version="v70">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -87,6 +87,9 @@
         card.appendChild(b);
       }
       function reload() { location.reload(); }
+      // A new version took over while this page was still loading: its files could come from both. Start over.
+      var sw = navigator.serviceWorker;
+      if (sw && sw.controller) sw.addEventListener('controllerchange', function () { if (!over) reload(); });
       function repair() {
         var jobs = [];
         try {

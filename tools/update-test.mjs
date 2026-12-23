@@ -109,6 +109,25 @@ const cases = {
     await atMenu(page, 'v902');
     return s;
   },
+  // A slow phone: the old worker answers for the page, and the new one takes over before the scripts load.
+  async 'new version takes over mid-load'(page) {
+    const s = await site(release(OLD, 901, (patch) => {
+      patch('src/update.js', (t) => t.replace(/SWITCH_WAIT = \d+/, 'SWITCH_WAIT = 0'));
+      patch('index.html', (t) => t.replace('<script type="module" src="src/main.js"></script>',
+        `<script>setTimeout(() => { const m = document.createElement('script'); m.type = 'module'; m.src = 'src/main.js'; document.body.append(m); }, 3000);</script>`));
+    }));
+    await install(page, s, 'v901');
+    // The new worker waits with the switch until the page of the old version is loading again.
+    s.dir = release(NEW, 902, (patch) => patch('sw.js', (t) => t.replace("if (type === 'skipWaiting') self.skipWaiting();",
+      `if (type === 'skipWaiting') event.waitUntil((async () => {
+        for (let i = 0; i < 100; i++) { await wait(100); const c = await self.clients.matchAll({ includeUncontrolled: true }); if (c.length && c.every((x) => x.id !== event.source.id)) break; }
+        await wait(300); self.skipWaiting();
+      })());`)));
+    await check(page); await offered(page); await tapUpdate(page);
+    await atMenu(page, 'v902');
+    assert(await page.evaluate(() => document.documentElement.dataset.version) === 'v902', 'new code runs on the old page');
+    return s;
+  },
   async 'broken release: go back, then get the fix'(page) {
     const s = await site(release(OLD, 901));
     await install(page, s, 'v901');

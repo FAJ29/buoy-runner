@@ -1,4 +1,5 @@
 // Buoy Runner: game state, main loop, camera, sound hooks and HUD.
+import './match.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, PHYS, speedAt, APP_VERSION, COURSE } from './config.js';
