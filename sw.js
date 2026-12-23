@@ -20,6 +20,7 @@ const PRECACHE = [
   './src/main.js',
   './src/match.js',
   './src/audio.js',
+  './src/music.js',
   './src/bend.js',
   './src/fx.js',
   './src/config.js',
