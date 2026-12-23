@@ -30,7 +30,7 @@ async function open(save = {}) {
 }
 
 // 1. One run per bot: the same course, the same swipes, a shield except on the jet ski.
-const NAMES = ['Engineer', 'Racer', 'Astronaut', 'Explorer', 'Diver', 'Skipper', 'Keeper'];
+const NAMES = ['Engineer', 'Racer', 'Astronaut', 'Explorer', 'Diver', 'Skipper', 'Watchman'];
 async function runWith(name) {
   const page = await open({ owned: JSON.stringify(NAMES.map((n) => 'skin:' + n)), skin: name });
   const r = await page.evaluate(() => {

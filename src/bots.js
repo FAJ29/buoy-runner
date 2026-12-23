@@ -13,7 +13,7 @@ export const BOTS = {
   Explorer: { price: 8000, skill: 'Surveyor', text: '+25 coins at every 500 m mark', on: 'mark', pay: 25 },
   Diver: { price: 15000, skill: 'Treasure hunter', text: 'Coins under the sea and in the kraken pay double', on: 'sea', pay: 1 },
   Skipper: { price: 20000, skill: 'Storm pay', text: 'Coins in rain and snow pay double', on: 'storm', pay: 1 },
-  Keeper: { price: 30000, skill: 'Night shift', text: 'Coins after dark pay double', on: 'night', pay: 1 },
+  Watchman: { price: 30000, skill: 'Night shift', text: 'Coins after dark pay double', on: 'night', pay: 1 },
 };
 export const BOT_NAMES = Object.keys(BOTS);
 

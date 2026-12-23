@@ -45,7 +45,7 @@ const PRECACHE = [
   './assets/thumbs/skin_explorer.png',
   './assets/thumbs/skin_diver.png',
   './assets/thumbs/skin_skipper.png',
-  './assets/thumbs/skin_keeper.png',
+  './assets/thumbs/skin_watchman.png',
 ];
 
 self.addEventListener('install', (event) => {

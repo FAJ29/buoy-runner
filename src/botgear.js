@@ -1,4 +1,4 @@
-// Outfits of the newer bots (Diver, Skipper, Keeper), built in code on the nun buoy body of botmodel.js.
+// Outfits of the newer bots (Diver, Skipper, Watchman), built in code on the nun buoy body of botmodel.js.
 // Each part is [name, geometry, material]; parts of one colour are merged, so an outfit is a few draw calls.
 import * as THREE from 'three';
 
@@ -59,17 +59,17 @@ export function outfits(k) {
     ]), navy],
   ];
 
-  // Lighthouse keeper: the bot is the lighthouse. Striped tower, a gallery with a rail, and a roof over the beacon.
+  // Night watchman: the bot is the lighthouse. Striped tower, a gallery with a rail, and a roof over the beacon.
   const posts = [], rail = [];
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.52; posts.push(new THREE.CylinderGeometry(0.014, 0.014, 0.34, 6).translate(Math.sin(a) * 0.22, top + 0.19, Math.cos(a) * 0.22)); }
   for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; rail.push(new THREE.CylinderGeometry(0.013, 0.013, 0.13, 6).translate(Math.sin(a) * 0.4, hatY + 0.12, Math.cos(a) * 0.4 * DEPTH)); }
-  const Keeper = [
-    ['KeeperWhite', merge([band(0.34, 0.46, 0.022), band(0.58, 0.68, 0.022), band(0.82, 0.93, 0.022), dome(hatR, top - hatY + 0.03, hatR * DEPTH, hatY)]), white],
-    ['KeeperRed', merge([band(0.46, 0.58, 0.024), band(0.93, 0.985, 0.022), new THREE.ConeGeometry(0.3, 0.2, 20).translate(0, top + 0.46, 0), ball(0.035, 0.035, 0.035, 0, top + 0.58, 0, 8)]), red],
-    ['KeeperIron', merge([
+  const Watchman = [
+    ['WatchmanWhite', merge([band(0.34, 0.46, 0.022), band(0.58, 0.68, 0.022), band(0.82, 0.93, 0.022), dome(hatR, top - hatY + 0.03, hatR * DEPTH, hatY)]), white],
+    ['WatchmanRed', merge([band(0.46, 0.58, 0.024), band(0.93, 0.985, 0.022), new THREE.ConeGeometry(0.3, 0.2, 20).translate(0, top + 0.46, 0), ball(0.035, 0.035, 0.035, 0, top + 0.58, 0, 8)]), red],
+    ['WatchmanIron', merge([
       ball(hatR + 0.06, 0.03, (hatR + 0.06) * DEPTH, 0, hatY + 0.05, 0, 24), new THREE.TorusGeometry(0.4, 0.016, 6, 32).rotateX(Math.PI / 2).scale(1, 1, DEPTH).translate(0, hatY + 0.19, 0),
       new THREE.CylinderGeometry(0.24, 0.26, 0.04, 20).translate(0, top + 0.02, 0), ...posts, ...rail,
     ]), roof],
   ];
-  return { Diver, Skipper, Keeper };
+  return { Diver, Skipper, Watchman };
 }
