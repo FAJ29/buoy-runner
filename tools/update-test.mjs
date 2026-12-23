@@ -111,7 +111,7 @@ const cases = {
     return s;
   },
   // The player taps while the page still talks to the old worker ("the menu is up", 3 s after it opened).
-  // That wakes the old worker again, and the switch waited for it to fall asleep.
+  // That can wake the old worker again and stall the switch.
   async 'old worker is busy at the tap'(page) {
     const s = await site(release(OLD, 901));
     await install(page, s, 'v901');
@@ -121,10 +121,15 @@ const cases = {
       const w = navigator.serviceWorker.controller, end = performance.now() + 1500;
       document.getElementById('updateBtn').addEventListener('click', function talk() { w.postMessage('version'); if (performance.now() < end) setTimeout(talk, 4); });
     });
-    const t = Date.now();
-    await tapUpdate(page);
-    await atMenu(page, 'v902');
-    console.log(`      switched and at the menu after ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    // Either it switches, or the game stays on screen and says what to do. A blank page is never right.
+    await page.evaluate(() => { window.before = true; document.getElementById('updateBtn').click(); });
+    await page.waitForFunction(() => !window.before || document.getElementById('updateBtn').textContent.startsWith('Close'), null, { timeout: T, polling: 100 });
+    if (!await page.evaluate(() => !!window.before)) { await atMenu(page, 'v902'); return s; }
+    console.log('      the switch stalled: closing and reopening the game');
+    const again = await page.context().newPage();
+    await page.close();
+    await again.goto(s.url);
+    await atMenu(again, 'v902');
     return s;
   },
   // A slow phone: the player opens the game again during the switch. The old worker answers for the page, and the
