@@ -8,12 +8,12 @@
 //
 // Run:  node tools/pattern-test.mjs
 import { LANES, PHYS, HIT, STAGES, DIFFICULTY, speedAt } from '../src/config.js';
-import { PATTERNS, MIN_ROW_TIME, dealPattern } from '../src/patterns.js';
+import { PATTERNS, minRowTime, dealPattern } from '../src/patterns.js';
 import { rng } from '../src/meta.js';
 
 const DT = 1 / 60, EVERY = 4, REACT = 0.2, GULL = 3;       // an input can come every 4th frame; gulls fly 3 m/s toward the bot
 const diff = DIFFICULTY.medium, fails = [];
-const rowGap = (d, beat, v) => Math.max(beat * (Math.max(13, 23 - d / 200) + v * 0.35), MIN_ROW_TIME * v);      // gapFor() in spawner.js
+const rowGap = (d, beat, v) => Math.max(beat * (Math.max(13, 23 - d / 200) + v * 0.35), minRowTime(d) * v);      // gapFor() in spawner.js
 
 // rows: [{ at (m), cells, coin }]. Returns true if a way exists. follow: be in the coin lane at each row.
 function solve(rows, v, lane0, follow) {
