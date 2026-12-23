@@ -59,3 +59,5 @@ jobs:
         run: node tools/ghost-test.mjs http://localhost:8123
       - name: Every bot scores the same, old saves keep everything
         run: node tools/economy-test.mjs http://localhost:8123
+      - name: The Keeper's fight is fair
+        run: RUNS=15 node tools/keeper-test.mjs http://localhost:8123

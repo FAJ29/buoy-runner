@@ -8,10 +8,11 @@ import { rng, randomSeed } from './meta.js';
 import { SLIDE } from './forkplan.js';
 import { box, rbox, hull, strut, cyl, cone, blob, tube, merged, vcMaterial } from './geo.js';
 import { bendObject } from './bend.js';
+import { keeperGeometry } from './keeper.js';
 
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 24, gate: 18, block: 22, gap: 12, barrel: 5, crane: 2, ship: 2, gull: 12, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 5, solar: 5, rig: 8, log: 12, buoy: 12, pile: 8, stack: 24, link: 10 };
+const POOL = { barrier: 24, gate: 18, block: 22, gap: 12, barrel: 5, crane: 2, ship: 2, gull: 12, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 5, solar: 5, rig: 8, log: 12, buoy: 12, pile: 8, stack: 24, link: 10, ridge: 3, hawser: 3 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;
 const ACID_STRIKE = 1.3;   // seconds before you reach it that the geyser bursts   // seconds before you reach it that the bolt lands
@@ -485,6 +486,8 @@ export class Spawner {
         mesh = acidMeshes();
       } else if (type === 'wreck' || type === 'turbine' || type === 'solar' || type === 'rig') {
         mesh = new THREE.Mesh(gutGeometry(type), vcMaterial);
+      } else if (type === 'ridge' || type === 'hawser') {
+        mesh = new THREE.Mesh(this.geos[type] ||= keeperGeometry(type), vcMaterial);
       } else if (type === 'tsunami') {
         // The wave, the holes it leaves in up to two lanes, and the same lane warnings as the ship.
         mesh = new THREE.Group();
@@ -541,6 +544,14 @@ export class Spawner {
     o.hit.y0 += base; o.hit.y1 += base;
     o.mesh.position.y = base;
     if (type === 'stack') o.passed = true;      // running along a roof is not a near miss
+    return o;
+  }
+
+  // The Keeper: something that springs up out of the deck across all lanes. It stands within a fifth of a second.
+  spring(type, lane, z) {
+    const o = this._obstacle(type, lane, z);
+    o.grow = 0;
+    o.mesh.scale.y = 0.01;
     return o;
   }
 
@@ -606,7 +617,8 @@ export class Spawner {
   // Returns extra spacing to add after this row.
   _row(z, d) {
     if (this.lift(d) > 0.98 * this.lift.max) { this.pat = null; return this._rideRow(z, d); }
-    if (this.quiet(d)) { this.pat = null; this._coinLine(1, z, 8); return 0; }
+    const quiet = this.quiet(d);
+    if (quiet) { this.pat = null; if (quiet !== 'bare') this._coinLine(1, z, 8); return 0; }
     if (this.doors && d >= (this.doors()[this.doorK] ?? Infinity)) { this.doorK++; if (this.door(d)) return this._doorRow(z, d); }
     if (this.pat && !this.zone(d).match(/gut|dive/)) return this._patternRow(z, d);      // finish the pattern first
     const st = stageAt(d, this.diff);
@@ -1014,6 +1026,8 @@ export class Spawner {
       const u = Math.min(1, Math.max(0, (9 - (pz - o.z)) / 5));
       o.mesh.position.y = o.base * u * u * (3 - 2 * u);
       o.mesh.rotation.z = Math.sin(t * 2.6 + o.z) * 0.12 * u;
+    } else if (o.type === 'ridge' || o.type === 'hawser') {
+      if (o.grow < 1) { o.grow = Math.min(1, o.grow + dt * 5); o.mesh.scale.y = o.grow * (1 + 0.5 * Math.sin(o.grow * Math.PI)); }
     } else if (o.door) {
       o.sign.position.y = 0.12 * Math.sin(t * 6);
     } else if (o.type === 'barrel') {

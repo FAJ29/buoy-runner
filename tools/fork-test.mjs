@@ -38,7 +38,7 @@ function check(f, name) {
 }
 
 const dive = (d) => { const u = d - 2150; if (u < 0) return false; const k = Math.floor(u / 2200), x = u - k * 2200; return x < 420 || (k > 0 && x < 980); };
-const busy = (d) => pieceAt('ride', d, 20) >= 0 || pieceAt('jet', d, 10) >= 0 || pieceAt('drone', d, 25, 5) >= 0 || dive(d) || dive(d + 30) || tripAt(d);
+const busy = (d) => pieceAt('ride', d, 20) >= 0 || pieceAt('jet', d, 10) >= 0 || pieceAt('drone', d, 25, 5) >= 0 || dive(d) || dive(d + 30) || pieceAt('keeper', d, 40) >= 0 || tripAt(d);
 const first = [], count = [], pay = [];
 for (let seed = 1; seed <= 60; seed++) {
   dealRoute(seed * 7919);

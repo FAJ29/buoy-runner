@@ -1,5 +1,5 @@
 // Headless performance test. It cannot measure milliseconds on a phone; it counts the things that cause
-// hitches there. Plays a 5.6 km run (through the second dive and the inside of the kraken) on a fixed seed with rain, snow and speed boosts forced on, and fails if,
+// hitches there. Plays a 6.4 km run (through the second dive, the inside of the kraken and the Keeper) on a fixed seed with rain, snow and speed boosts forced on, and fails if,
 // after Play: a shader is compiled, a pool builds a new obstacle, a geometry or texture (render targets
 // included) is created, draw calls or triangles pass their budget, or the game makes too much garbage.
 //
@@ -9,7 +9,7 @@
 import { chromium } from 'playwright';
 
 const BASE = (process.argv[2] || 'http://localhost:8123').replace(/\/$/, '');
-const BUDGET = { calls: 160, triangles: 200000, garbageKBs: 1024, distance: 5600 };
+const BUDGET = { calls: 160, triangles: 200000, garbageKBs: 1024, distance: 6400 };
 const fails = [];
 const fail = (m) => { fails.push(m); console.log('FAIL', m); };
 
@@ -35,7 +35,7 @@ const run = await page.evaluate((B) => {
   const at = { programs: r.info.programs.length, obstacles: b.spawner.obstacles.length,
     geometries: r.info.memory.geometries, textures: r.info.memory.textures };
   r.info.autoReset = false;
-  let maxCalls = 0, maxTris = 0, sum = 0, n = 0, i = 0, tripCalls = 0;
+  let maxCalls = 0, maxTris = 0, sum = 0, n = 0, i = 0, tripCalls = 0, keeperCalls = 0, keeperTris = 0;
   const grew = [];
   while (b.g.distance < B.distance && i < 40000) {
     b.g.powers.shield = 5;                           // never crash; obstacles fly off instead
@@ -47,12 +47,15 @@ const run = await page.evaluate((B) => {
     const way = b.spawner.obstacles.find((o) => o.on && o.door && o.live && b.player.z - o.z > 0 && b.player.z - o.z < b.g.speed);
     if (way && !b.trip.state) { b.player.lane = way.lane; if (b.player.z - way.z < b.g.speed * 0.3 && !(b.player.sliding > 0)) b.input('down'); }
     if (b.trip.window && b.trip.at - b.g.distance < b.trip.v * 0.4 && b.g.unders % 3) b.input('up');
+    const flare = b.keeper.flares.find((f) => f.on);  // fight the Keeper: fire its flares at it
+    if (flare) b.player.lane = flare.lane;
     b.step(1 / 60);
     if (b.g.state !== 'playing') b.g.state = 'playing';
     if (i % 6 === 0) {
       r.info.reset();
       b.post.render(b.scene, b.camera);
       maxCalls = Math.max(maxCalls, r.info.render.calls); maxTris = Math.max(maxTris, r.info.render.triangles);
+      if (b.keeper.active) { keeperCalls = Math.max(keeperCalls, r.info.render.calls); keeperTris = Math.max(keeperTris, r.info.render.triangles); }
       if (b.trip.state) tripCalls = Math.max(tripCalls, r.info.render.calls);
       sum += r.info.render.calls; n++;
       const d = Math.round(b.g.distance);
@@ -63,13 +66,14 @@ const run = await page.evaluate((B) => {
     }
     i++;
   }
-  return { grew, maxCalls, maxTris, avgCalls: Math.round(sum / n), programs: r.info.programs.length, distance: Math.round(b.g.distance), bosses: b.g.bosses, unders: b.g.unders, roofs: b.g.roofs, tripCalls, tows: b.g.tally.tows };
+  return { grew, maxCalls, maxTris, avgCalls: Math.round(sum / n), programs: r.info.programs.length, distance: Math.round(b.g.distance), bosses: b.g.bosses, unders: b.g.unders, roofs: b.g.roofs, tripCalls, tows: b.g.tally.tows, keepers: b.g.tally.keepers, keeperCalls, keeperTris };
 }, BUDGET);
 console.log('run', JSON.stringify(run));
 for (const m of run.grew) fail(m);
 if (run.distance < BUDGET.distance) fail(`run stopped at ${run.distance} m`);
 if (!run.unders || !run.roofs) fail('no trip under the jetty in the run');
 if (!run.tows) fail('no tow was crossed');
+if (!run.keepers) fail('the Keeper was not met and beaten in the run');
 if (run.maxCalls > BUDGET.calls) fail(`draw calls ${run.maxCalls} > ${BUDGET.calls}`);
 if (run.maxTris > BUDGET.triangles) fail(`triangles ${run.maxTris} > ${BUDGET.triangles}`);
 

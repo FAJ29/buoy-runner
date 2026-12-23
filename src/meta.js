@@ -220,7 +220,7 @@ export const daily = {
 // ---------- lifetime stats ----------
 const STAT_ZERO = { bosses: 0, runs: 0, dist: 0, coins: 0, secs: 0, near: 0, smashes: 0, powers: 0, jumps: 0, slides: 0, lifeSaves: 0,
   bestDist: 0, bestCoins: 0, bestFlow: 1, bestStreak: 0, bestNear: 0, nightDist: 0, storms: 0, snows: 0, dailyDays: 0, lastDaily: '',
-  revives: 0, ramps: 0, rides: 0, krakens: 0, guts: 0, swings: 0, zaps: 0, unders: 0, roofs: 0, tows: 0 };
+  revives: 0, ramps: 0, rides: 0, krakens: 0, guts: 0, swings: 0, zaps: 0, unders: 0, roofs: 0, tows: 0, keepers: 0 };
 // The last runs, newest last, for the chart on the numbers page. Twelve are kept.
 export const history = {
   get() { const h = read(P + 'runs', []); return Array.isArray(h) ? h : []; },
@@ -236,7 +236,7 @@ export const stats = {
   record(run) {
     const s = this.get();
     s.runs++;
-    for (const k of ['dist', 'coins', 'secs', 'near', 'smashes', 'powers', 'jumps', 'slides', 'lifeSaves', 'nightDist', 'storms', 'snows', 'bosses', 'revives', 'ramps', 'rides', 'krakens', 'guts', 'swings', 'zaps', 'unders', 'roofs', 'tows']) s[k] += Math.max(0, Math.floor(run[k] || 0));
+    for (const k of ['dist', 'coins', 'secs', 'near', 'smashes', 'powers', 'jumps', 'slides', 'lifeSaves', 'nightDist', 'storms', 'snows', 'bosses', 'revives', 'ramps', 'rides', 'krakens', 'guts', 'swings', 'zaps', 'unders', 'roofs', 'tows', 'keepers']) s[k] += Math.max(0, Math.floor(run[k] || 0));
     s.bestDist = Math.max(s.bestDist, Math.floor(run.dist));
     s.bestCoins = Math.max(s.bestCoins, run.coins);
     s.bestFlow = Math.max(s.bestFlow, run.flow);
@@ -271,6 +271,7 @@ export const TROPHIES = [
   { id: 'under', icon: '🤿', name: 'One breath', text: 'Go under the jetty and shoot out onto the roofs', reward: 75, test: (s, r) => r.roofs >= 1 },
   { id: 'roof25', icon: '📦', name: 'Roof runner', text: 'Land on the container roofs 25 times in total', reward: 200, test: (s) => s.roofs >= 25 },
   { id: 'tow3', icon: '⛓', name: 'Tow rider', text: 'Cross 3 tows in one run', reward: 120, test: (s, r) => r.tows >= 3 },
+  { id: 'keeper', icon: '🦀', name: 'Lights out', text: 'Beat the Keeper with its own flares', reward: 300, test: (s, r) => r.keepers >= 1 },
   { id: 'hard1000', icon: '🦾', name: 'Hard as nails', text: 'Run 4000 m in one run', reward: 150, test: (s, r) => r.dist >= 4000 },
   { id: 'daily3', icon: '📅', name: 'Regular', text: 'Play on 3 different days', reward: 100, test: (s) => s.dailyDays >= 3 },
   { id: 'runs50', icon: '🎽', name: 'Commuter', text: 'Play 50 runs', reward: 100, test: (s) => s.runs >= 50 },
