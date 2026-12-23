@@ -2,7 +2,8 @@
 // near-miss detection. Meshes are pooled: hidden and reused, never re-created in play.
 import * as THREE from 'three';
 import { LANES, STAGES, POWERS, PHYS, HIT, speedAt } from './config.js';
-import { dealPattern, MIN_ROW_TIME } from './patterns.js';
+import { dealPattern, minRowTime } from './patterns.js';
+import { RIDE } from './ride.js';
 import { rng, randomSeed } from './meta.js';
 import { box, rbox, hull, strut, cyl, cone, blob, tube, merged, vcMaterial } from './geo.js';
 import { bendObject } from './bend.js';
@@ -13,6 +14,8 @@ const POOL = { barrier: 18, gate: 14, block: 16, gap: 12, barrel: 5, crane: 2, s
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;
 const ACID_STRIKE = 1.3;   // seconds before you reach it that the geyser bursts   // seconds before you reach it that the bolt lands
+
+const RIDE_ROW_TIME = 0.95;    // seconds between two rows of the wave ride, at least
 
 const BARREL_SPEED = 7;
 const CRANE = { pivotY: 5.2, reach: 3.5, amp: 0.56, w: 2.6 };
@@ -573,7 +576,7 @@ export class Spawner {
       this.nextPickup = d + 300 + R() * 250;
     }
     const v = speedAt(this.diff, d), gap = this.gapFor(d, v);
-    return Math.max(row.beat * gap, MIN_ROW_TIME * v) - gap;
+    return Math.max(row.beat * gap, minRowTime(d) * v) - gap;
   }
 
   // Wave ride: the coins weave across the lanes, and things the wave picked up block the other lanes.
@@ -585,7 +588,9 @@ export class Spawner {
     const others = shuffle([0, 1, 2].filter((l) => l !== lane));
     put(R() < 0.6 ? 'buoy' : 'log', others[0]);
     if (R() < 0.6) put(R() < 0.5 ? 'buoy' : 'log', others[1]);
-    return 0;
+    // The wave is faster than the run, so its rows need more metres to leave the same time.
+    const v = speedAt(this.diff, d);
+    return Math.max(0, RIDE_ROW_TIME * RIDE.speed * v - this.gapFor(d, v));
   }
 
   _barrelRow(z, d) {
