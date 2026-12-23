@@ -1617,7 +1617,7 @@ function postWorld() {
       const r = await board.submit(id, run);
       if (r.best === Math.floor(run.score)) board.saveGhost(run.score, seed, COURSE, trace);      // this run holds the place now
       fetchRivals();
-      $('worldMsg').textContent = `🌍 World rank #${r.rank} on ${label}` + (r.best > Math.floor(run.score) ? ` (your best: ${r.best})` : '');
+      $('worldMsg').textContent = r.held ? 'Wow, what a run! It will show on the leaderboard after a quick check.' : `🌍 World rank #${r.rank} on ${label}` + (r.best > Math.floor(run.score) ? ` (your best: ${r.best})` : '');
     } catch (e) {
       if (/bad name/.test(e.message)) { $('worldMsg').textContent = 'That nickname is not allowed. Pick another.'; $('nameRow').classList.remove('hidden'); pendingPost = send; return; }
       $('worldMsg').textContent = 'Leaderboard not reachable. This run was not posted.';
@@ -2079,6 +2079,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
+  board.lock();           // these hooks can set any score, so a debug run is never posted
   window.__buoy = { lanterns, winter, items, SEASON, get scarf() { return scarf; }, trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; }, get ghost() { return ghost; }, recorder, shareRun };

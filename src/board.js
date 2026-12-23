@@ -1,14 +1,16 @@
 // Public leaderboard (Supabase). The game only ever calls three checked functions: start a run
 // (get a ticket), submit a finished run, and read a board. See docs/leaderboard.sql.
 // With no address configured, or offline, every call quietly does nothing.
-import { BOARD } from './config.js';
+import { BOARD, BOARD_GHOSTS } from './config.js';
 
 const P = 'buoyRunner.';
 const get = (k) => { try { return localStorage.getItem(P + k); } catch { return null; } };
 const set = (k, v) => { try { localStorage.setItem(P + k, v); } catch { /* private mode */ } };
 
 let cfg = { ...BOARD };
-export function configure(url, key) { cfg = { url, key }; }       // tests point this at a local server
+let readOnly = false;
+export function configure(url, key) { cfg = { url, key }; readOnly = false; }       // tests point this at a local server
+export function lock() { readOnly = true; }                       // read the board, but post nothing
 export const enabled = () => !!(cfg.url && cfg.key);
 
 export function device() {
@@ -61,13 +63,14 @@ function mainBoard() {
 }
 // board: 'medium' (the main board) | 'daily:YYYY-MM-DD'. Resolves to a ticket id, or null.
 export async function startTicket(board) {
-  if (!enabled()) return null;
+  if (!enabled() || readOnly) return null;
   try {
     if (board === 'medium') board = await mainBoard();
     return await rpc('br_start', { p_device: device(), p_board: board });
   } catch { return null; }
 }
-// run: { score, distance, coins, secs }. Resolves to { rank, best } or throws.
+// run: { score, distance, coins, secs }. Resolves to { rank, best, held } or throws. held: the server put
+// the score aside for a check, so it is not on the board yet.
 export async function submit(ticket, run) {
   return rpc('br_submit', { p_ticket: ticket, p_name: getName(), p_score: Math.floor(run.score), p_distance: Math.floor(run.distance),
     p_coins: Math.floor(run.coins), p_secs: Math.floor(run.secs) });
@@ -82,12 +85,13 @@ export async function top(kind, key) {
 // The recording of the run that holds a player's place on the board. Until the database has these functions
 // every call fails quietly: the board then simply has no Race buttons.
 export async function saveGhost(score, seed, course, data) {
-  if (!enabled() || !data) return false;
+  if (!BOARD_GHOSTS || !enabled() || readOnly || !data) return false;
   try { return await rpc('br_ghost_save', { p_device: device(), p_board: await mainBoard(), p_score: Math.floor(score), p_seed: seed, p_course: course, p_data: data }) === true; }
   catch { return false; }
 }
 // Resolves to a Set of 'name|score' for the places on the board that can be raced on this course.
 export async function ghosts(course) {
+  if (!BOARD_GHOSTS) return new Set();
   try { return new Set((await rpc('br_ghost_list', { p_board: await mainBoard(), p_course: course })).map((r) => r.name + '|' + r.score)); }
   catch { return new Set(); }
 }
