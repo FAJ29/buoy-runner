@@ -51,7 +51,7 @@ The **flow multiplier** goes up one step for each close call, smashed obstacle, 
 
 Very rarely a life ring floats by: it forgives one crash in that run.
 Three missions on the start screen pay extra coins. Four set pieces are dealt in a new order each run, two or three of them between dives, the first one after 430 m (`src/route.js`); a challenge link replays its exact order. Wave ride: a wave lifts the bot for 280 m on a board; coins weave across the lanes, driftwood is for jumping and loose mooring buoys are for dodging, and the end pays 40 coins. Jet ski: faster, low obstacles are ramps that throw the bot into a flip, ramps in a row pay more, and a container ends the ride (but not the run). Cross wind: the side it comes from glows, then a gust shoves the bot one lane sideways. Under the sea the same push is a current. Rogue drone: see below. In the deep (from 3100 m) a kraken arm rises beside the walkway and slams one or two lanes; the lanes it will hit glow red first. At 2150 m a whirlpool pulls the walkway under the sea for 420 m. The kraken waits there: its arms slam the lanes, and a tap on an arm sends it back. Four arms sent back and it lets go (+150 coins). The dive repeats every 2200 m. After a crash you can pay coins from the bank to get up and keep going: 250 the first time and 600 the second time in a run. A revived run is not sent to the leaderboard and cannot set a best score. The Trophies page also shows your numbers and a chart of your last twelve runs.
-After a run, **Challenge a friend** shares a link that gives them your exact course and your score to beat. The link also carries a recording of your run (about 3 to 5 characters a second), so they race your see-through ghost. A ghost runs only on the version of the course it was recorded on (`COURSE` in `src/config.js`, checked by `tools/ghost-test.mjs`). `docs/ghosts.sql` with `BOARD_GHOSTS` would add a Race button to each leaderboard place that has a recording; neither is switched on.
+After a run, **Challenge a friend** shares a link that gives them your exact course and your score to beat. The link also carries a recording of your run (about 3 to 5 characters a second), so they race your see-through ghost. A ghost runs only on the version of the course it was recorded on (`COURSE` in `src/config.js`, checked by `tools/ghost-test.mjs`). `docs/ghosts.sql` adds a Race button to each leaderboard place that has a recording.
 
 **Trophies:** 24 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.
 
@@ -63,7 +63,7 @@ Dates, colours, scenery mix, missions and rewards are one table in `src/season.j
 
 ### World leaderboard
 
-Scores can be posted to a public leaderboard: one all-time board. In a run, banners over the walkway mark where the top player, the player just above you and your own best run ended. You pick a nickname the first time. Only the nickname, score, distance, coins
+Scores can be posted to a public leaderboard: one all-time board. In a run, banners over the walkway mark where the top player, the player just above you and your own best run ended. You pick a nickname the first time. Only the nickname, score, distance, coins, a replay of the run
 and run length are stored, with a random id made on your device. The backend is a free Supabase project;
 `docs/leaderboard.sql` holds its tables and the checks every score must pass. The source is public, so
 the checks keep scores humanly possible rather than cheat-proof.

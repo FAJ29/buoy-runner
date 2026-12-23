@@ -73,11 +73,11 @@ const assert = (ok, m) => { if (!ok) throw new Error(m); };
 
 const cases = {
   async 'normal update'(page) {
-    const mark = (n) => (patch) => { for (const f of fs.readdirSync(path.join(HERE, 'src'))) if (f !== 'update.js') patch(`src/${f}`, (t) => `${t}\n(window.ran = window.ran || {})['${f}'] = ${n};\n`); };
-    const s = await site(release(OLD, 901, mark(901)));
+    const mark = (n, dir) => (patch) => { for (const f of fs.readdirSync(path.join(dir, 'src'))) if (f !== 'update.js') patch(`src/${f}`, (t) => `${t}\n(window.ran = window.ran || {})['${f}'] = ${n};\n`); };
+    const s = await site(release(OLD, 901, mark(901, OLD)));
     await install(page, s, 'v901');
     await reopen(page, 'v901');
-    s.dir = release(NEW, 902, mark(902));
+    s.dir = release(NEW, 902, mark(902, NEW));
     await check(page); await offered(page); await tapUpdate(page);
     await page.waitForFunction(() => document.getElementById('welcome')?.classList.contains('show') || document.getElementById('menu')?.classList.contains('show'), null, { timeout: T, polling: 250 });
     const stale = await page.evaluate(() => Object.keys(window.ran).filter((f) => window.ran[f] !== 902));

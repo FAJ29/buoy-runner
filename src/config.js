@@ -12,9 +12,9 @@ export const COURSE = '5b2f67';
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
 export const BOARD = { url: 'https://dsekecpydagxxrqteseg.supabase.co', key: 'sb_publishable_qhoodKPbvCHnV1hf6nUQpQ_OYiVQY7T' };
 
-// Race buttons on the leaderboard. They need docs/ghosts.sql in the database, which is not there yet: until this
-// is true no recording is sent and none is asked for. Challenge links carry their ghost themselves.
-export const BOARD_GHOSTS = false;
+// Race buttons on the leaderboard, from the recordings in the database (docs/ghosts.sql). False: none are sent or
+// asked for, and ghosts travel only in challenge links.
+export const BOARD_GHOSTS = true;
 
 export const LANES = [-2.2, 0, 2.2];
 

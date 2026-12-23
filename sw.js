@@ -62,14 +62,14 @@ const PRECACHE = [
 // Used only when `version` is VERSION, so an unstamped copy installs without the check.
 // stamp:start
 const STAMP = { version: 'buoy-runner-v70', files: {
-  './index.html': '886b1b04d9cb7d15',
+  './index.html': '70e1c9c264a87646',
   './styles.css': 'b92a8b6244be5755',
   './manifest.webmanifest': '55a83d9ab1bd3a55',
   './src/main.js': 'b1e82c02ee5b26df',
   './src/audio.js': '8c44bfe60ce3893e',
   './src/bend.js': 'f2592fca250cc2fe',
   './src/fx.js': 'e3ce6286eecdd8a7',
-  './src/config.js': '044cd64db66fab11',
+  './src/config.js': 'c1c6f4f335e37119',
   './src/geo.js': '217727ebe9f5dff4',
   './src/input.js': '94794f2e802e35a8',
   './src/player.js': '02a0fb09ea8e4b0f',

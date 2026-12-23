@@ -30,7 +30,7 @@ begin
   if not exists (select 1 from br_scores where board = p_board and device = p_device and score = p_score) then return false; end if;
   insert into br_ghosts (board, device, score, seed, course, data) values (p_board, p_device, p_score, p_seed, p_course, p_data)
   on conflict (board, device) do update set score = excluded.score, seed = excluded.seed, course = excluded.course, data = excluded.data, created = now()
-    where br_ghosts.score < excluded.score or br_ghosts.course <> excluded.course;
+    where br_ghosts.score <> excluded.score or br_ghosts.course <> excluded.course;
   return true;
 end $$;
 
