@@ -210,6 +210,8 @@ button.play { width: 100%; font-size: 24px; font-weight: 800; font-stretch: 75%;
   background: rgba(6, 23, 43, 0.75); color: #fff; border-radius: var(--r-m); padding: 6px 12px 9px; font-weight: 700; font-size: 13px; text-align: center; }
 .bossbar .bar { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); overflow: hidden; margin-top: 5px; }
 .bossbar .fill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--danger), #ff8a3a); }
+.bossbar.air .bar { height: 8px; border-radius: 4px; }
+.bossbar.air .fill { background: linear-gradient(90deg, #7ff0ff, #ffffff); }
 
 /* ---------- game over ---------- */
 /* Sits to one side so the camera can show the bot's face. */

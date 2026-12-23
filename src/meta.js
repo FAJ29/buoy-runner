@@ -69,17 +69,19 @@ export const skins = {
 
 // Upgrades. Power-ups have five levels: each adds 15% to how long the power-up lasts, and the magnet also
 // reaches further. The jet ski has three: each lets its hull take one more container in a ride.
+// The air tank (go under) has three too: each gives 0.15 s more to swipe for the roofs, and coins for the air left.
 // The first two levels are cheap; the last ones are the long goal. Upgrades count on the leaderboard:
 // everyone earns them by running, and none of them forgives a crash.
 export const UPGRADE_KEYS = ['speed', 'shield', 'magnet', 'double'];
 const POWER_PRICES = [600, 1500, 4000, 9000, 18000];
-export const UPGRADES = { speed: POWER_PRICES, shield: POWER_PRICES, magnet: POWER_PRICES, double: POWER_PRICES, jet: [3000, 8000, 16000] };
+export const UPGRADES = { speed: POWER_PRICES, shield: POWER_PRICES, magnet: POWER_PRICES, double: POWER_PRICES, jet: [3000, 8000, 16000], air: [2500, 6000, 12000] };
 export const upgrades = {
   all() { const u = read(KEYS.upgrades, {}); return u && typeof u === 'object' ? u : {}; },
   level(k) { return Math.max(0, Math.min(UPGRADES[k].length, Math.floor(Number(this.all()[k]) || 0))); },
   price(k) { return UPGRADES[k][this.level(k)] ?? null; },
   durMult(k) { return 1 + 0.15 * this.level(k); },
   jetHull() { return this.level('jet'); },
+  airTime() { return 0.15 * this.level('air'); },
   magnetBonus() { return 0.8 * this.level('magnet'); },
   // Returns 'bought' | 'poor' | 'max'.
   buy(k) {

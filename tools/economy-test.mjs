@@ -1,6 +1,6 @@
 // Checks the economy in the real game, headless:
 //   1. The same run gives the same score, coins and distance with every bot, and each ability pays (bots.js).
-//   2. A save from from before the new prices keeps its coins, bots, colours, trails and upgrade levels.
+//   2. A save from before the new prices keeps its coins, bots, colours, trails and upgrade levels.
 //   3. Buying takes the right price once; the jet ski hull takes as many containers as its level.
 //
 // Run:  python3 -m http.server 8123   (in the repo root, in another terminal)
