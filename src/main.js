@@ -1615,7 +1615,8 @@ function update(rawDt) {
         if (!w && g.weather === 'snow') g.snows++;
         g.weather = w;
         weather.set(w);
-        if (w === 'rain') toast('🌧 Rain! Lightning strikes glowing lanes', 2.4);
+        if (weather.cover > 0.5) { /* under the sea nobody hears of the weather */ }
+        else if (w === 'rain') toast('🌧 Rain! Lightning strikes glowing lanes', 2.4);
         else if (w === 'snow') toast('❄ Snow! Giant snowballs are rolling', 2.4);
         else toast('☀ The sky clears', 1.4);
       }
@@ -1703,6 +1704,7 @@ function update(rawDt) {
   nc.t = g.t; nc.night = atmosphere.night; nc.playing = g.state === 'playing';
   scenery.update(nc);
   if (scenery.zone !== g.zone) { g.zone = scenery.zone; if (g.state === 'playing' && ZONE_TEXT[g.zone]) toast(ZONE_TEXT[g.zone], 2.2); }
+  weather.cover = Math.max(atmosphere.under, atmosphere.gut);
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
   atmosphere.aurora += ((g.zone === 'ice' || g.zone === 'deep' ? 1 : 0.6) - atmosphere.aurora) * Math.min(1, rawDt * 0.5);
@@ -1736,7 +1738,7 @@ function update(rawDt) {
   pu.uWet.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.rain, g.lens)) - pu.uWet.value) * Math.min(1, rawDt * 3);
   pu.uTime.value = g.real;
   // Snow, and the ice field, freeze the edges of the lens instead.
-  pu.uFrost.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.snow, g.zone === 'ice' && g.state !== 'menu' ? 1 : 0)) - pu.uFrost.value) * Math.min(1, rawDt * 0.45);
+  pu.uFrost.value += ((settings.reduceMotion ? 0 : Math.max(weather.amount.snow, g.zone === 'ice' && g.state !== 'menu' ? 1 : 0) * (1 - atmosphere.under)) - pu.uFrost.value) * Math.min(1, rawDt * 0.45);
   pu.uRadial.value += ((g.powers.speed > 0 && g.state === 'playing' && !settings.reduceMotion ? 1 : 0) - pu.uRadial.value) * Math.min(1, rawDt * 6);
   pu.uFlash.value = weather.flash * 0.25;
   const sat = g.state === 'dying' || g.state === 'revive' ? 0.3 : g.state === 'over' ? 0.85 : 1.08;

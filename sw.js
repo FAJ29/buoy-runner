@@ -10,7 +10,7 @@
 //   the loading card can offer to go back to it.
 // - Fetch: always answers. A stuck cache falls through to the network, and a page that cannot be found
 //   at all becomes RESCUE below, never a white screen.
-const VERSION = 'buoy-runner-v66';
+const VERSION = 'buoy-runner-v68';
 
 const PRECACHE = [
   './',
@@ -59,7 +59,53 @@ const PRECACHE = [
 // Written by tools/stamp.mjs: the SHA-256 (first 16 hex digits) of each file in this version.
 // Used only when `version` is VERSION, so an unstamped copy installs without the check.
 // stamp:start
-const STAMP = { version: '', files: {} };
+const STAMP = { version: 'buoy-runner-v68', files: {
+  './index.html': '9df2942e41072bb1',
+  './styles.css': '736fe28aafc09dd4',
+  './manifest.webmanifest': '55a83d9ab1bd3a55',
+  './src/main.js': 'a670e8b0ff3493eb',
+  './src/audio.js': '8c44bfe60ce3893e',
+  './src/bend.js': 'f2592fca250cc2fe',
+  './src/fx.js': 'e3ce6286eecdd8a7',
+  './src/config.js': '70bc0bb41a9a2901',
+  './src/geo.js': '217727ebe9f5dff4',
+  './src/input.js': '94794f2e802e35a8',
+  './src/player.js': '0544dc3ed4bd8692',
+  './src/spawner.js': 'fea4ca650a668be6',
+  './src/world.js': '51b8401b6377d746',
+  './src/meta.js': '8478e753232e9a6e',
+  './src/weather.js': '99de1690d0242389',
+  './src/pwa.js': 'ad58b8328f72149b',
+  './src/update.js': 'b0c87270982388a1',
+  './src/post.js': '3b6139393f1a3eca',
+  './src/pace.js': '6c4207919c6c769b',
+  './src/water.js': '5e9e1ecd156f9178',
+  './src/atmosphere.js': '12548b8328876911',
+  './src/scenery.js': 'c1b185f11b2b79d2',
+  './src/boss.js': '47e95367e11213df',
+  './src/taps.js': 'ed705343195aa326',
+  './src/ride.js': '58ca8b2bbcc56eb7',
+  './src/route.js': 'a26d8e2a120d3995',
+  './src/patterns.js': '05e3effb57134d93',
+  './src/botmodel.js': 'b71d5124d8734209',
+  './src/board.js': 'c76cdb631bfb2ec4',
+  './vendor/three.module.js': '104f561458997220',
+  './vendor/three.core.js': '613e370f76638fde',
+  './vendor/addons/loaders/GLTFLoader.js': '532ac726e120039a',
+  './vendor/addons/utils/BufferGeometryUtils.js': '7bda2a8ba836b2bc',
+  './vendor/addons/utils/SkeletonUtils.js': 'b1632a703206c3d8',
+  './assets/models/buoy_bot.glb': '0cbd0de5fae1b94a',
+  './assets/fonts/bricolage-grotesque.woff2': '9fee080fcc2d2e0e',
+  './assets/icons/icon-192.png': '371565dffb695e9a',
+  './assets/icons/icon-512.png': '903c58efe3def394',
+  './assets/icons/icon-maskable-512.png': 'd5db1b97136a78f2',
+  './assets/icons/apple-touch-icon.png': '3dde91c9cafad071',
+  './assets/icons/apple-touch-icon-180.png': '3dde91c9cafad071',
+  './assets/thumbs/skin_engineer.png': '0f99ff938f057e9e',
+  './assets/thumbs/skin_racer.png': '3508d88032c946b5',
+  './assets/thumbs/skin_astronaut.png': 'b53623dea149de41',
+  './assets/thumbs/skin_explorer.png': 'c14d7e54090b7d33',
+} };
 // stamp:end
 
 const num = (name) => Number(/^buoy-runner-v(\d+)$/.exec(name)?.[1] || 0);
@@ -111,7 +157,7 @@ async function whichCache() {
   const name = note && await note.text();
   return name && await caches.has(name) ? name : VERSION;
 }
-// The newest older version that reached its menu; copies from before v67 have no note, so then the newest.
+// The newest older version that reached its menu; copies from before v68 have no note, so then the newest.
 async function previous() {
   const old = (await caches.keys()).filter((k) => num(k) && num(k) < num(VERSION)).sort((a, b) => num(b) - num(a));
   for (const k of old) if (await (await caches.open(k)).match(GOOD)) return k;
