@@ -8,7 +8,9 @@ const get = (k) => { try { return localStorage.getItem(P + k); } catch { return 
 const set = (k, v) => { try { localStorage.setItem(P + k, v); } catch { /* private mode */ } };
 
 let cfg = { ...BOARD };
-export function configure(url, key) { cfg = { url, key }; }       // tests point this at a local server
+let readOnly = false;
+export function configure(url, key) { cfg = { url, key }; readOnly = false; }       // tests point this at a local server
+export function lock() { readOnly = true; }                       // read the board, but post nothing
 export const enabled = () => !!(cfg.url && cfg.key);
 
 export function device() {
@@ -61,13 +63,14 @@ function mainBoard() {
 }
 // board: 'medium' (the main board) | 'daily:YYYY-MM-DD'. Resolves to a ticket id, or null.
 export async function startTicket(board) {
-  if (!enabled()) return null;
+  if (!enabled() || readOnly) return null;
   try {
     if (board === 'medium') board = await mainBoard();
     return await rpc('br_start', { p_device: device(), p_board: board });
   } catch { return null; }
 }
-// run: { score, distance, coins, secs }. Resolves to { rank, best } or throws.
+// run: { score, distance, coins, secs }. Resolves to { rank, best, held } or throws. held: the server put
+// the score aside for a check, so it is not on the board yet.
 export async function submit(ticket, run) {
   return rpc('br_submit', { p_ticket: ticket, p_name: getName(), p_score: Math.floor(run.score), p_distance: Math.floor(run.distance),
     p_coins: Math.floor(run.coins), p_secs: Math.floor(run.secs) });
