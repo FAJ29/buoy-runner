@@ -5,12 +5,14 @@ import { LANES, STAGES, POWERS, PHYS, HIT, speedAt } from './config.js';
 import { dealPattern, minRowTime } from './patterns.js';
 import { RIDE } from './ride.js';
 import { rng, randomSeed } from './meta.js';
+import { SLIDE } from './forkplan.js';
 import { box, rbox, hull, strut, cyl, cone, blob, tube, merged, vcMaterial } from './geo.js';
 import { bendObject } from './bend.js';
+import { keeperGeometry } from './keeper.js';
 
 // How many of each obstacle are built before the run. A row has at most three of a kind and about
 // five rows are ahead of the bot at once; more are still made on demand if a course needs them.
-const POOL = { barrier: 18, gate: 14, block: 16, gap: 12, barrel: 5, crane: 2, ship: 2, gull: 12, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 5, solar: 5, rig: 8, log: 12, buoy: 12, pile: 8, stack: 24 };
+const POOL = { barrier: 24, gate: 18, block: 22, gap: 12, barrel: 5, crane: 2, ship: 2, gull: 12, snowball: 3, bolt: 3, tsunami: 2, tentacle: 6, acid: 4, wreck: 3, turbine: 5, solar: 5, rig: 8, log: 12, buoy: 12, pile: 8, stack: 24, link: 10, ridge: 3, hawser: 3 };
 const SNOWBALL_SPEED = 6;
 const BOLT_STRIKE = 1.5;
 const ACID_STRIKE = 1.3;   // seconds before you reach it that the geyser bursts   // seconds before you reach it that the bolt lands
@@ -379,6 +381,8 @@ function doorGeometry() {
 export class Spawner {
   constructor(scene, quality, particles) {
     this.zone = () => '';      // zone(d): scenery zone at distance d ('deep' has kraken arms), set by main.js
+    this.plain = () => false; // plain(d): only normal rows there, nothing that comes in from the side (a fork), set by main.js
+    this.towY = () => 0;      // towY(d, t): height of the tow's deck, set by main.js
     this.lift = () => 0;      // lift(d): height of a wave ride at distance d, set by main.js
     this.scene = scene;
     this.quality = quality;
@@ -470,6 +474,8 @@ export class Spawner {
       o = { type };
       if (type === 'crane') {
         mesh = craneMeshes();
+      } else if (type === 'link') {
+        mesh = new THREE.Object3D();        // open water: nothing to draw
       } else if (type === 'gull') {
         mesh = gullMeshes();
       } else if (type === 'bolt') {
@@ -480,6 +486,8 @@ export class Spawner {
         mesh = acidMeshes();
       } else if (type === 'wreck' || type === 'turbine' || type === 'solar' || type === 'rig') {
         mesh = new THREE.Mesh(gutGeometry(type), vcMaterial);
+      } else if (type === 'ridge' || type === 'hawser') {
+        mesh = new THREE.Mesh(this.geos[type] ||= keeperGeometry(type), vcMaterial);
       } else if (type === 'tsunami') {
         // The wave, the holes it leaves in up to two lanes, and the same lane warnings as the ship.
         mesh = new THREE.Group();
@@ -512,7 +520,7 @@ export class Spawner {
   _obstacle(type, lane, z) {
     const o = this._get(type);
     Object.assign(o, { on: true, flying: false, passed: false, lane, x: LANES[lane], cx: LANES[lane], z,
-      vx: 0, vy: 0, spin: 0, live: true, dropY: 0, boss: false, base: 0, door: false, keep: false });
+      vx: 0, vy: 0, spin: 0, live: true, dropY: 0, boss: false, base: 0, door: false, keep: false, tow: false, struck: false });
     if (o.sign) o.sign.visible = false;
     o.mesh.visible = true;
     o.mesh.position.set(o.x, type === 'barrel' ? 0.45 : type === 'snowball' ? 0.95 : 0, z);
@@ -539,6 +547,14 @@ export class Spawner {
     return o;
   }
 
+  // The Keeper: something that springs up out of the deck across all lanes. It stands within a fifth of a second.
+  spring(type, lane, z) {
+    const o = this._obstacle(type, lane, z);
+    o.grow = 0;
+    o.mesh.scale.y = 0.01;
+    return o;
+  }
+
   // Takes the course out of a stretch, from distance `from` to `to`. What stands there can no longer hurt;
   // it is put away a moment later, when the camera is under the deck (_cut).
   cutOut(from, to) {
@@ -552,6 +568,25 @@ export class Spawner {
     for (const o of this.obstacles) if (inside(o)) this._release(o);
     for (let i = 0; i < this.coinCap; i++) if (inside(this.coins[i])) { this.coins[i].on = false; this.coinMesh.setMatrixAt(i, this._zero); }
     for (const p of this.pickups) if (inside(p)) { p.on = false; p.mesh.visible = false; if (p === this.life) this.lifeSpawned = false; }
+  }
+
+  // One obstacle on the tow (forkplan.js): { type, lane, x, at, hd, x0 }.
+  // x0: a loose container starts there and slides to x.
+  putTow(i) {
+    const o = this._obstacle(i.type, i.lane, -i.at);
+    o.tow = true;
+    o.x = i.x; o.x0 = i.x0 ?? i.x;
+    o.cx = o.mesh.position.x = o.x0;
+    if (i.hd) o.hit.hd = i.hd;
+  }
+
+  // A power-up at the end of the tow. The seed picks which, so a course always has the same one.
+  prize(x, z, seed) {
+    const all = this.pickups.filter((p) => p !== this.life), kinds = [...new Set(all.map((p) => p.type))], type = kinds[seed % kinds.length];
+    const p = all.find((q) => q.type === type && !q.on);
+    if (!p) return;
+    Object.assign(p, { on: true, x, y: 1.0, z });
+    p.mesh.visible = true;
   }
 
   _coin(x, y, z, keep = false) {
@@ -582,12 +617,13 @@ export class Spawner {
   // Returns extra spacing to add after this row.
   _row(z, d) {
     if (this.lift(d) > 0.98 * this.lift.max) { this.pat = null; return this._rideRow(z, d); }
-    if (this.quiet(d)) { this.pat = null; this._coinLine(1, z, 8); return 0; }
+    const quiet = this.quiet(d);
+    if (quiet) { this.pat = null; if (quiet !== 'bare') this._coinLine(1, z, 8); return 0; }
     if (this.doors && d >= (this.doors()[this.doorK] ?? Infinity)) { this.doorK++; if (this.door(d)) return this._doorRow(z, d); }
     if (this.pat && !this.zone(d).match(/gut|dive/)) return this._patternRow(z, d);      // finish the pattern first
     const st = stageAt(d, this.diff);
     const F = new Set(STAGES.slice(0, st + 1).map((s) => s.feature));
-    const special = d - this.lastSpecial > 70;
+    const special = d - this.lastSpecial > 70 && !this.plain(d);
     const r = R() * 0.75, w = this.weatherAt(d), wr = R() * 0.75;      // special rows come between two patterns
     if (this.zone(d) === 'gut' || this.zone(d) === 'dive') this.pat = null;
     if (this.zone(d) === 'gut') return this._gutRow(z, d);
@@ -941,7 +977,7 @@ export class Spawner {
         if (o.door && player.sliding > 0) {
           o.live = false;
           on.door(o);                  // slid into a glowing hole: down it goes
-        } else if (protectedRun && o.type !== 'gap' && o.type !== 'tsunami') {
+        } else if (protectedRun && o.type !== 'gap' && o.type !== 'tsunami' && o.type !== 'link') {
           o.flying = true;
           o.vx = (o.cx - player.x || (Math.random() - 0.5)) * 6;
           o.vy = 9;
@@ -975,11 +1011,23 @@ export class Spawner {
   }
 
   _animateObstacle(o, ctx, on, pz, speed, t, dt) {
-    if (o.base > 0) {
+    if (o.tow) {
+      // It stands on a barge. The hit box goes with the deck under the bot, so heaving never makes a jump harder.
+      o.mesh.position.y = this.towY(-o.z, t);
+      if (o.x0 !== o.x) {
+        const ttr = (pz - o.z) / Math.max(speed, 1), u = Math.min(1, Math.max(0, (SLIDE.from - ttr) / (SLIDE.from - SLIDE.to)));
+        o.cx = o.mesh.position.x = o.x0 + (o.x - o.x0) * u * u;
+        o.mesh.rotation.z = u > 0 && u < 1 ? (o.x0 - o.x) * 0.03 : 0;      // it leans back as it goes
+        if (u > 0 && !o.struck) { o.struck = true; on.cargo?.(o); }
+      }
+      o.hit.y0 = HIT[o.type].y0 + ctx.player.ground; o.hit.y1 = HIT[o.type].y1 + ctx.player.ground;
+    } else if (o.base > 0) {
       // Lifted by the wave as it arrives, then rocking on it.
       const u = Math.min(1, Math.max(0, (9 - (pz - o.z)) / 5));
       o.mesh.position.y = o.base * u * u * (3 - 2 * u);
       o.mesh.rotation.z = Math.sin(t * 2.6 + o.z) * 0.12 * u;
+    } else if (o.type === 'ridge' || o.type === 'hawser') {
+      if (o.grow < 1) { o.grow = Math.min(1, o.grow + dt * 5); o.mesh.scale.y = o.grow * (1 + 0.5 * Math.sin(o.grow * Math.PI)); }
     } else if (o.door) {
       o.sign.position.y = 0.12 * Math.sin(t * 6);
     } else if (o.type === 'barrel') {
@@ -1102,7 +1150,7 @@ export class Spawner {
       if (c.z - 3 > pz) { c.on = false; this.coinMesh.setMatrixAt(i, this._zero); continue; }
       if (magnet && !c.pulled) {
         const dx = c.x - player.x, dz = c.z - pz;
-        if (dx * dx + dz * dz < R2) c.pulled = true;
+        if (dx * dx + dz * dz < R2 && Math.abs(dx) < 5.5) c.pulled = true;      // not across the water, from the tow to the jetty
       }
       if (c.pulled) {
         const k = Math.min(1, dt * 12);

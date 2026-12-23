@@ -127,21 +127,25 @@ const cases = {
     console.log(`      switched and at the menu after ${((Date.now() - t) / 1000).toFixed(1)} s`);
     return s;
   },
-  // A slow phone: the old worker answers for the page, and the new one takes over before the scripts load.
+  // A slow phone: the player opens the game again during the switch. The old worker answers for the page, and the
+  // new one takes over before the scripts load.
   async 'new version takes over mid-load'(page) {
-    const s = await site(release(OLD, 901, (patch) => {
-      patch('src/update.js', (t) => t.replace(/SWITCH_WAIT = \d+/, 'SWITCH_WAIT = 0'));
-      patch('index.html', (t) => t.replace('<script type="module" src="src/main.js"></script>',
-        `<script>setTimeout(() => { const m = document.createElement('script'); m.type = 'module'; m.src = 'src/main.js'; document.body.append(m); }, 3000);</script>`));
-    }));
+    const s = await site(release(OLD, 901, (patch) => patch('index.html', (t) => t.replace('<script type="module" src="src/main.js"></script>',
+      `<script>setTimeout(() => { const m = document.createElement('script'); m.type = 'module'; m.src = 'src/main.js'; document.body.append(m); }, 3000);</script>`))));
     await install(page, s, 'v901');
     // The new worker waits with the switch until the page of the old version is loading again.
-    s.dir = release(NEW, 902, (patch) => patch('sw.js', (t) => t.replace("if (type === 'skipWaiting') self.skipWaiting();",
-      `if (type === 'skipWaiting') event.waitUntil((async () => {
+    s.dir = release(NEW, 902, (patch) => patch('sw.js', (t) => {
+      const out = t.replace(/  if \(type === 'skipWaiting'\).*\n/, `  if (type === 'skipWaiting') event.waitUntil((async () => {
         for (let i = 0; i < 100; i++) { await wait(100); const c = await self.clients.matchAll({ includeUncontrolled: true }); if (c.length && c.every((x) => x.id !== event.source.id)) break; }
         await wait(300); self.skipWaiting();
-      })());`)));
-    await check(page); await offered(page); await tapUpdate(page);
+      })());\n`);
+      assert(out !== t, 'sw.js has no skipWaiting line to change');
+      return out;
+    }));
+    await check(page); await offered(page);
+    await page.evaluate(() => document.getElementById('updateBtn').click());
+    await page.waitForTimeout(500);
+    await page.reload();
     await atMenu(page, 'v902');
     assert(await page.evaluate(() => document.documentElement.dataset.version) === 'v902', 'new code runs on the old page');
     return s;
@@ -165,7 +169,7 @@ const cases = {
     const s = await site(release(NEW, 902));
     s.fault = (p) => (p === '/styles.css' ? 'hang' : null);
     await page.goto(s.url, { waitUntil: 'commit' });
-    await page.waitForSelector('#repairBtn', { timeout: 20000 });
+    await page.waitForSelector('#repairBtn', { timeout: T });
     await page.waitForFunction(() => performance.getEntriesByType('paint').length > 0, null, { timeout: 5000, polling: 250 });
     await page.waitForTimeout(5000);
     assert(await page.evaluate(() => !!document.getElementById('repairBtn')), 'the card left before the styles came');

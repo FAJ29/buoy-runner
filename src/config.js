@@ -2,11 +2,11 @@
 // The player runs toward -Z; lane 0 is on the left of the screen.
 
 // Shown in Settings. Keep in step with VERSION in sw.js.
-export const APP_VERSION = 'v71';
+export const APP_VERSION = 'v72';
 
 // Fingerprint of the course a seed builds. A ghost only runs on the course it was recorded on. When a change
 // moves obstacles, tools/ghost-test.mjs fails and prints the new value to put here.
-export const COURSE = '5b2f67';
+export const COURSE = 'd8d8cd';
 
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
@@ -72,6 +72,9 @@ export const HIT = {
   stack: { hw: 0.95, y0: 0, y1: 2.35, hd: 6.1 },    // a 40-foot container with a roof to run on: from the deck, dodge
   log: { hw: 0.95, y0: 0, y1: 0.6, hd: 0.3 },       // wave ride: driftwood, jump
   buoy: { hw: 0.7, y0: 0, y1: 2.6, hd: 0.6 },       // wave ride: a mooring buoy that broke loose, dodge
+  link: { hw: 0.95, y0: -2, y1: 0.05, hd: 1.0 },    // the tow: open water between two barges, jump (its length is set in forkplan.js)
+  ridge: { hw: 3.4, y0: 0, y1: 0.62, hd: 0.25 },    // the Keeper: planks it smashed up across the deck: jump
+  hawser: { hw: 3.4, y0: 1.05, y1: 2.4, hd: 0.25 }, // the Keeper: a mooring line snapped tight across the deck: slide under
   wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
 };
 

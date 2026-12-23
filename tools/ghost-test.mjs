@@ -76,15 +76,18 @@ function record() { return page.evaluate(async () => {
   while (b.g.distance < 5600) {
     b.g.powers.shield = 5;
     if (b.g.distance % 900 < 40) b.g.powers.speed = 2;
-    if (window.takeDoors(b)) { if (b.trip.state === 'under' && b.g.unders === 2) b.g.powers.speed = 1; }      // the second trip with a Speed boost
+    const f = b.fork.forks[b.fork.k];                                  // over every tow
+    if (f && b.g.distance < f.from && b.g.distance > f.from - 15) b.player.lane = f.lane;
+    else if (window.takeDoors(b)) { if (b.trip.state === 'under' && b.g.unders === 2) b.g.powers.speed = 1; }      // the second trip with a Speed boost
     else if (rnd() < 0.03) b.input(['left', 'right', 'up', 'down', 'up', 'down'][(rnd() * 6) | 0]);
     b.step(0.012 + rnd() * 0.012);
     if (b.g.state !== 'playing') b.g.state = 'playing';
     log.push([b.recorder.t, b.g.distance, b.player.x, b.player.y]);
   }
-  return { text: b.recorder.encode(COURSE, SKINS.indexOf('Racer')), log, secs: b.recorder.t, events: b.recorder.ev, trips: b.g.unders, roofs: b.g.roofs };
+  return { text: b.recorder.encode(COURSE, SKINS.indexOf('Racer')), log, secs: b.recorder.t, events: b.recorder.ev, trips: b.g.unders, roofs: b.g.roofs, tows: b.g.tally.tows };
 }); }
-console.log(`      ${rec.secs.toFixed(0)} s, ${rec.events} moves, ${rec.trips} trips under the jetty, ${rec.roofs} over the roofs, ${rec.text.length} characters (${(rec.text.length / rec.secs).toFixed(1)} a second)`);
+console.log(`      ${rec.secs.toFixed(0)} s, ${rec.events} moves, ${rec.trips} trips under the jetty, ${rec.roofs} over the roofs, ${rec.tows} tows, ${rec.text.length} characters (${(rec.text.length / rec.secs).toFixed(1)} a second)`);
+check(rec.tows > 0 && rec.trips > 0, 'the recorded run has a tow and a trip under the jetty');
 check(rec.text.length > 0 && rec.text.length < 8000, 'the recording fits in a link');
 
 // 3. Damaged recordings are refused.

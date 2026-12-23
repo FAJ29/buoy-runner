@@ -10,7 +10,7 @@
 //   the loading card can offer to go back to it.
 // - Fetch: always answers. A stuck cache falls through to the network, and a page that cannot be found
 //   at all becomes RESCUE below, never a white screen.
-const VERSION = 'buoy-runner-v71';
+const VERSION = 'buoy-runner-v72';
 
 const PRECACHE = [
   './',
@@ -38,7 +38,7 @@ const PRECACHE = [
   './src/water.js',
   './src/atmosphere.js',
   './src/scenery.js',
-  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/under.js', './src/botmodel.js', './src/bots.js', './src/botgear.js',
+  './src/boss.js', './src/keeper.js', './src/taps.js', './src/ride.js', './src/route.js', './src/forkplan.js', './src/fork.js', './src/patterns.js', './src/under.js', './src/underplan.js', './src/botmodel.js', './src/bots.js', './src/botgear.js',
   './src/board.js',
   './src/ghost.js', './src/ghosttrace.js',
   './src/season.js', './src/winter.js',
@@ -66,23 +66,23 @@ const PRECACHE = [
 // Written by tools/stamp.mjs: the SHA-256 (first 16 hex digits) of each file in this version.
 // Used only when `version` is VERSION, so an unstamped copy installs without the check.
 // stamp:start
-const STAMP = { version: 'buoy-runner-v71', files: {
-  './index.html': '48985ba2de21d5e0',
+const STAMP = { version: 'buoy-runner-v72', files: {
+  './index.html': 'b0d36f7f3fa6eb76',
   './styles.css': '2dcffb91171425b6',
   './manifest.webmanifest': '55a83d9ab1bd3a55',
-  './src/main.js': '8e951d2f9693d1f2',
+  './src/main.js': 'f04d0c7b44eaf960',
   './src/match.js': 'e18861912ddf42a1',
   './src/audio.js': 'df6d4d3f2a22b22f',
   './src/music.js': '08039f39f7fc984f',
   './src/bend.js': 'f2592fca250cc2fe',
   './src/fx.js': 'e3ce6286eecdd8a7',
-  './src/config.js': 'f6b4c4f15727f7e6',
+  './src/config.js': '64a952c54bb363e3',
   './src/geo.js': '217727ebe9f5dff4',
   './src/input.js': '94794f2e802e35a8',
-  './src/player.js': '02a0fb09ea8e4b0f',
-  './src/spawner.js': 'ce7cb0bce42a39dc',
-  './src/world.js': 'f7392bcb22d7e290',
-  './src/meta.js': 'a0f8155ff04d1ee4',
+  './src/player.js': 'b538bf6e1facd81b',
+  './src/spawner.js': '14ec727a178350a1',
+  './src/world.js': '25c6cf372d8e4867',
+  './src/meta.js': 'e643885fa13fde00',
   './src/weather.js': '99f3ca11df509da4',
   './src/pwa.js': 'ad58b8328f72149b',
   './src/update.js': 'a6858164f8d34260',
@@ -90,18 +90,22 @@ const STAMP = { version: 'buoy-runner-v71', files: {
   './src/pace.js': '6c4207919c6c769b',
   './src/water.js': '5e9e1ecd156f9178',
   './src/atmosphere.js': 'e80ee7e77468929f',
-  './src/scenery.js': 'ed8e189d53c2d0cb',
+  './src/scenery.js': 'd26ddc04b30607e8',
   './src/boss.js': '47e95367e11213df',
-  './src/taps.js': 'ed705343195aa326',
+  './src/keeper.js': '119beffb708d0594',
+  './src/taps.js': 'cf8166455d3f32ae',
   './src/ride.js': '58ca8b2bbcc56eb7',
-  './src/route.js': '4246f2f2e2d39dad',
+  './src/route.js': 'fea17abe2664a0f1',
+  './src/forkplan.js': '186d11331d397323',
+  './src/fork.js': '3dd34e689a9fb289',
   './src/patterns.js': 'a05e57524d0b4453',
-  './src/under.js': '0e2d4c2f10888432',
+  './src/under.js': 'e460019ca3394e61',
+  './src/underplan.js': 'd1e54dbc5970aa92',
   './src/botmodel.js': 'f076596cb53a3438',
   './src/bots.js': 'd9780525b61b3ddd',
   './src/botgear.js': 'ef298881e5519c58',
   './src/board.js': 'a5ac1a3f2d67929c',
-  './src/ghost.js': '2bef68cd7931b55b',
+  './src/ghost.js': '1333e2c613525a3c',
   './src/ghosttrace.js': '2f861b13246b5da0',
   './src/season.js': '5acce8b32589fe31',
   './src/winter.js': 'fa474a8c6dd5d1bb',
