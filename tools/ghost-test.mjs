@@ -100,6 +100,9 @@ const refused = await page.evaluate(async (text) => {
 }, rec.text);
 check(refused.good && refused.took === 0, `damaged recordings are refused (${refused.took} accepted)`);
 
+// The pages so far still draw. On a machine without a GPU that can keep the next one from loading in time.
+for (const p of ctx.pages()) await p.close();
+
 // 4. Race it from a link: the ghost must be where the recorded bot was, and cost no building mid-run.
 const race = await open(`${BASE}/?debug&nosw&tod=0&seed=12345&diff=medium&score=500&by=Maya#g=${rec.text}x`);
 const r = await race.evaluate((log) => {
