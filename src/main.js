@@ -1,7 +1,8 @@
 // Buoy Runner: game state, main loop, camera, sound hooks and HUD.
+import './match.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, PHYS, speedAt, APP_VERSION } from './config.js';
+import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, PHYS, speedAt, APP_VERSION, COURSE } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
 import { Spawner, stageAt } from './spawner.js';
@@ -25,22 +26,40 @@ import { dealRoute, routePieces, doorsAt } from './route.js';
 import { Under, UNDER, tripLength } from './under.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
+import { Ghost } from './ghost.js';
+import { Recorder, decode } from './ghosttrace.js';
 import { today } from './meta.js';
+import { SEASON, SeasonMissions, items } from './season.js';
+import { Lanterns, Scarf } from './winter.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
 
 // A challenge link (?seed=&diff=&score=) replays a friend's exact course with their score to beat.
+// Newer links add the friend's name (&by=) and a recording of the run (#g=), which races you as a ghost.
 let challenge = null;
 {
+  const rec = /[#&]g=([A-Za-z0-9_-]+)/.exec(location.hash);
   const seed = Number(params.get('seed')) >>> 0, score = Math.floor(Number(params.get('score')) || 0);
   if (seed) challenge = { seed, diff: 'medium', score };      // links from before v38 named a difficulty; there is one now
-  if (params.has('seed')) {
-    params.delete('seed'); params.delete('diff'); params.delete('score');
-    const q = params.toString();
-    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+  if (challenge) {
+    const by = (params.get('by') || '').trim();
+    challenge.name = by && !board.nameProblem(by) ? by : '';
+    // The link ends in one spare letter: some chat apps leave a final - or _ out of a link.
+    if (rec) loadTrace(challenge, rec[1].slice(0, -1));
   }
+  if (params.has('seed')) {
+    for (const k of ['seed', 'diff', 'score', 'by']) params.delete(k);
+    const q = params.toString();
+    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + (rec ? '' : location.hash));
+  }
+}
+// Puts the recording on the challenge if it can be read and was made on this version's course.
+function loadTrace(c, text) {
+  const tr = decode(text);
+  if (tr && tr.course === COURSE) c.trace = tr;
+  else c.noGhost = tr ? 'The ghost was recorded on another version of the game, so it cannot run here.' : 'The ghost in this link is damaged.';
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DAY_LENGTH = 2000;   // every run starts at midday; sunset comes at about 840 m, night at 1200 m
@@ -307,6 +326,22 @@ const boss = new Boss(scene, spawner, sparks, {
   gone() { $('bossBar').classList.add('hidden'); },
 });
 let player = null;
+let ghost = null;                      // the friend's recorded run, made with the player at load
+const recorder = new Recorder();       // records this run, for a challenge link or the leaderboard
+const friend = () => challenge?.name || 'Your friend';
+// The season (season.js): its lanterns, its missions and what was earned in it. All null outside a season.
+const winter = SEASON ? new SeasonMissions(SEASON, bank) : null;
+if (SEASON) weather.driftN = SEASON.flakes;
+let scarf = null;
+const lanterns = SEASON?.id === 'winter' ? new Lanterns(scene, {
+  blocked: (d) => rideAt(d) >= 0 || diveAt(d) >= 0 || gutAt(d) >= 0 || !!chargeAt(d),
+  lit(x, y, z) {
+    sparks.burst(x, y, z, 10, '#ffb347', { speed: 2.4, up: 3, size: 0.07, life: 0.5, grav: 6, spread: 0.2 });
+    audio.flow(Math.min(4, lanterns.count % 5));
+    popup(`Lantern ${lanterns.count}`);
+    buzz(10);
+  },
+}) : null;
 
 // ---------- game state ----------
 const g = {
@@ -349,7 +384,7 @@ function quietZone(d) {
   return d > m - 2 && d < m + 2.2 * speedAt(diff(), m) + 6;
 }
 
-const SCREENS = ['loading', 'welcome', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'];
+const SCREENS = ['loading', 'welcome', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board', 'season'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying', 'revive'].includes(g.state));
@@ -386,6 +421,9 @@ function newRun() {
   trip.reset(); g.camG = 0; g.doorSaid = false; g.unders = 0; g.roofs = 0;
   $('airBar').classList.add('hidden');
   setRivals();
+  recorder.reset();
+  ghost?.reset();
+  if (g.mode === 'challenge') ghost?.start();
   particles.clear();
   trail.clear();
   sparks.clear();
@@ -403,7 +441,9 @@ function newRun() {
   g.zone = 'sea';
   weather.set(null, true);
   g.weather = null;
-  g.todStart = TOD_FIXED ?? 0;
+  g.todStart = TOD_FIXED ?? (g.mode === 'tutorial' ? 0 : SEASON?.tod ?? 0);
+  lanterns?.reset();
+  g.balls = 0; g.lanternTip = false; g.markS = { lanterns: 0, snowballs: 0, snows: 0 };
   hud(true);
 }
 
@@ -428,6 +468,7 @@ function startRun(mode = g.mode) {
   pace.startRun();
   Object.assign(lag, { count: 0, worst: 0, at: 0, zone: '' });
   watch.bad = 0;
+  ghost?.set(g.mode === 'challenge' ? challenge.trace || null : null, challenge?.name || 'Friend');      // before warmAll, which sends the name sign to the graphics chip
   warmAll();          // behind the Play press: everything the run can show is ready before the first step
   newRun();
   g.introT = 0;
@@ -457,7 +498,7 @@ function pause(on) {
   if (on && (g.state === 'playing' || g.state === 'intro')) {
     g.pausedFrom = g.state;
     setState('paused', 'pause');
-    missions.flush();                  // the app may be closed from here
+    missions.flush(); winter?.flush(); // the app may be closed from here
     settings.pace = pace.save(); saveSettings();
     if (applyPendingQuality()) warmAll();
     audio.setPaused(true);
@@ -733,6 +774,18 @@ function underEvents(dt) {
   }
 }
 
+// The friend's ghost: move it, and say so when the lead changes.
+function ghostEvents(dt) {
+  const said = ghost ? ghost.update(dt, g.distance, g.t) : '';
+  if (!said) return;
+  toast(said === 'outran' ? `👻 You ran further than ${friend()}!` : said === 'passed' ? `👻 You passed ${friend()}!` : `👻 ${friend()} is ahead!`, 1.8);
+  if (said === 'behind') audio.lane(); else audio.newBest();
+}
+function ghostGap() {
+  const m = Math.round(ghost.d - g.distance);
+  return m > 0 ? `${m} m ahead` : m < 0 ? `${-m} m behind` : 'level';
+}
+
 // The bot reacts to the world: it watches creatures and warnings, leans into the wind, surfs the wave.
 const _lookV = new THREE.Vector3();
 function watchObj(obj, secs) { g.lookObj = obj; g.lookUntil = g.real + secs; }
@@ -762,12 +815,17 @@ function gameOver() {
   $('finalDiff').textContent = (g.mode === 'tutorial' ? 'Tutorial' : diff().label) + (g.mode === 'challenge' ? ' (Challenge)' : '');
   $('finalBank').textContent = banked;
   $('newBest').classList.toggle('hidden', !g.isBest);
+  winter?.flush();
   const lines = [];
   if (g.mode === 'challenge' && challenge) {
     const s = Math.floor(g.score);
+    if (ghost?.on) {
+      const far = Math.floor(ghost.trace.total), you = Math.floor(g.distance);
+      lines.push(you > far ? `👻 You ran ${you - far} m further than ${friend()}` : `👻 ${friend()} ran ${far - you} m further than you`);
+    }
     lines.push(s > challenge.score ? `Challenge beaten! ${s} vs ${challenge.score}` : `Challenge: ${challenge.score - s} short of ${challenge.score}`);
   }
-  for (const m of g.runMissions) lines.push(`✔ ${m.text} +${m.reward}`);
+  for (const m of g.runMissions) lines.push(`✔ ${m.text}` + (m.reward ? ` +${m.reward}` : ''));
   if (g.mode !== 'tutorial') {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
@@ -809,6 +867,8 @@ for (const [k, p] of Object.entries(POWERS)) {
 function showTarget() {
   const on = g.mode === 'challenge' && !!challenge;
   $('targetStat').classList.toggle('hidden', !on);
+  $('ghostStat').classList.toggle('hidden', !(on && ghost?.on));
+  if (on) $('ghostName').textContent = '👻 ' + friend();
 }
 let hudTick = 0;
 const setWidth = (el, key, v) => { if (hudCache[key] !== v) { hudCache[key] = v; el.style.width = v; } };
@@ -822,6 +882,7 @@ function hud(force) {
   setText('coins', String(g.coins));
   setText('dist', Math.floor(g.distance) + ' m');
   if (g.mode === 'challenge' && challenge) setText('target', g.score > challenge.score ? 'Beaten!' : String(challenge.score));
+  if (ghost?.on) setText('ghostGap', ghostGap());
   const m = mult();
   setHidden($('mult'), 'h:mult', m <= 1);
   if (m > 1) setText('mult', '×' + m);
@@ -923,10 +984,15 @@ function refreshMenu() {
   $('menuBank').textContent = bank.get();
   refreshSkins();
   renderMissions($('menuMissions'));
+  refreshSeason();
   $('trophyInfo').textContent = `${Object.keys(trophies.got()).length} of ${TROPHIES.length}`;
   $('challengeBox').classList.toggle('hidden', !challenge);
-  if (challenge) $('challengeText').textContent = `Beat ${challenge.score} on your friend's exact course.`;
-  $('playBtn').textContent = challenge ? 'Play challenge' : 'Play';
+  if (challenge) {
+    const whose = challenge.own ? 'your own' : challenge.name ? challenge.name + "'s" : "your friend's";
+    $('challengeText').textContent = challenge.trace ? `Race ${whose} ghost on the same course. Score to beat: ${challenge.score}.`
+      : `Beat ${challenge.score} on ${whose} exact course.${challenge.noGhost ? ' ' + challenge.noGhost : ''}`;
+  }
+  $('playBtn').textContent = challenge ? (challenge.trace ? 'Race the ghost' : 'Play challenge') : 'Play';
   $('boardBtn').classList.toggle('hidden', !board.enabled());
 }
 
@@ -940,6 +1006,9 @@ function openSettings() {
   $('set_loud').checked = !!settings.loud;
   $('set_fps').checked = !!settings.showFps;
   $('loudRow').classList.toggle('hidden', !pwa.hasAudioMode());
+  $('set_season').checked = !settings.seasonOff;
+  $('scarfRow').classList.toggle('hidden', !items.has('scarf'));
+  $('set_scarf').checked = items.worn('scarf');
   $('saveMsg').textContent = '';
   updates.showVersion();
   $('set_graphics').value = settings.graphics;
@@ -947,6 +1016,8 @@ function openSettings() {
   setState('settings', 'settings');
 }
 function closeSettings() {
+  // The season's models are built at load. From the menu, load again; from a paused run, it waits for the next launch.
+  if (seasonChanged && settingsFrom !== 'paused') { location.reload(); return; }
   if (settingsFrom === 'paused') setState('paused', 'pause');
   else { setState('menu', 'menu'); refreshMenu(); }
 }
@@ -1010,7 +1081,7 @@ function onInput(action, src, px = -1, py = -1) {
     if (action === 'confirm' || action === 'pause') toMenu();
   } else if (g.state === 'settings') {
     if (action === 'pause') closeSettings();
-  } else if (g.state === 'shop' || g.state === 'install' || g.state === 'trophies' || g.state === 'board') {
+  } else if (g.state === 'season' || g.state === 'shop' || g.state === 'install' || g.state === 'trophies' || g.state === 'board') {
     if (action === 'pause' || action === 'confirm') toMenu();
   }
 }
@@ -1087,6 +1158,9 @@ $('shareBtn').onclick = shareRun;
 $('challengeCancel').onclick = () => { challenge = null; if (g.mode === 'challenge') g.mode = 'normal'; refreshMenu(); };
 $('set_vibrate').onchange = (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(30); };
 $('set_fps').onchange = (e) => { settings.showFps = e.target.checked; saveSettings(); $('fps').classList.toggle('hidden', !showFps()); graphicsNote(); };
+let seasonChanged = false;
+$('set_season').onchange = (e) => { settings.seasonOff = !e.target.checked; seasonChanged = !seasonChanged; saveSettings(); };
+$('set_scarf').onchange = (e) => { items.wear('scarf', e.target.checked); wearScarf(); };
 $('set_loud').onchange = (e) => { settings.loud = e.target.checked; saveSettings(); pwa.setAudioMode(settings.loud); };
 $('copySave').onclick = async () => {
   const code = exportSave();
@@ -1199,6 +1273,7 @@ const events = {
     particles.burst(o.cx, 0.8, o.z, 14, '#c99258', { speed: 5, up: 6 });
   },
   near(o, side) {
+    if (o.type === 'snowball') g.balls++;
     if (g.real - g.lastNear < 1.2) return;
     g.lastNear = g.real;
     g.nearMisses++;
@@ -1216,6 +1291,7 @@ const events = {
     watchSide(o.side, 1.0);
   },
   pass(o, dx) {
+    if (o.type === 'snowball') g.balls++;
     if (g.real - (g.passT || 0) < 0.15) return;
     g.passT = g.real;
     audio.pass(dx / 3, o.type === 'ship' || o.type === 'wreck' || o.type === 'crane' || o.type === 'tsunami');
@@ -1378,7 +1454,51 @@ function checkMissions(final) {
     g.runMissions.push(m);
     if (!final) { toast(`Mission done! +${m.reward} coins`, 1.8); audio.newBest(); }
   }
+  checkSeason(final);
 }
+
+// ---------- seasonal missions ----------
+function checkSeason(final) {
+  if (!winter || g.mode === 'tutorial') return;
+  const run = { lanterns: lanterns?.count || 0, snowballs: g.balls, snows: g.snows, dist: Math.floor(g.distance), night: Math.floor(g.nightDist) };
+  const m = g.markS, delta = { lanterns: run.lanterns - m.lanterns, snowballs: run.snowballs - m.snowballs, snows: run.snows - m.snows, days: final ? winter.day() : 0 };
+  m.lanterns = run.lanterns; m.snowballs = run.snowballs; m.snows = run.snows;
+  const done = winter.update(run, delta);
+  for (const d of done) {
+    g.runMissions.push({ text: `${SEASON.icon} ${d.text}`, reward: d.reward });
+    if (!final) { toast(`${SEASON.icon} ${SEASON.name}: +${d.reward} coins`, 2); audio.newBest(); }
+  }
+  if (done.item) {
+    wearScarf();
+    if (!final) toast(`${SEASON.icon} You earned the ${done.item.name.toLowerCase()}!`, 2.6);
+    g.runMissions.push({ text: `${SEASON.icon} Earned: ${done.item.name}`, reward: 0 });
+  }
+}
+function wearScarf() { if (scarf) scarf.root.visible = items.worn('scarf'); }
+function refreshSeason() {
+  $('seasonBtn').classList.toggle('hidden', !winter);
+  if (!winter) return;
+  const n = winter.next();
+  $('seasonName').textContent = `${SEASON.icon} ${SEASON.name}`;
+  $('seasonCount').textContent = `${winter.done()} of ${SEASON.missions.length}`;
+  $('seasonNext').textContent = n ? (n.progress > 0 ? `${n.text} (${n.progress}/${n.target}${n.unit || ''})` : n.text) : 'All done. See you next winter!';
+}
+$('seasonBtn').onclick = () => {
+  audio.click();
+  $('seasonTitle').textContent = SEASON.name;
+  $('seasonInfo').textContent = `Blue lanterns stand at the rail: run past in the lane beside one to light it. Finish any ${SEASON.item.at} missions to earn the ${SEASON.item.name.toLowerCase()} for your bot. You keep it after winter.`;
+  const el = $('seasonList');
+  el.innerHTML = '';
+  for (const m of winter.list()) {
+    const li = document.createElement('li');
+    if (m.got) li.className = 'got';
+    li.innerHTML = `<span class="mtext"></span><span class="mreward">${m.got ? '✔' : '+' + m.reward}</span>` + (m.got ? '' : `<div class="bar"><div class="fill" style="width:${(100 * m.progress / m.target).toFixed(0)}%"></div></div>`);
+    li.querySelector('.mtext').textContent = m.text + (m.got || !m.progress ? '' : ` (${m.scope === 'run' ? 'best ' : ''}${m.progress}/${m.target}${m.unit || ''})`);
+    el.appendChild(li);
+  }
+  setState('season', 'season');
+};
+$('seasonBack').onclick = toMenu;
 function renderMissions(el) {
   el.innerHTML = '';
   for (const m of missions.state().active) {
@@ -1485,6 +1605,7 @@ function postWorld() {
   }
   if (!board.enabled() || !g.ticket || g.mode === 'tutorial' || g.score < 1) return;
   const run = { score: g.score, distance: g.distance, coins: g.coins, secs: g.runSecs };
+  const seed = g.seed, trace = recorder.encode(COURSE, SKINS.indexOf(g.skin));
   const ticket = g.ticket, label = 'the world board';
   g.ticket = null;
   box.classList.remove('hidden');
@@ -1495,8 +1616,9 @@ function postWorld() {
       const id = await ticket;
       if (!id) throw new Error('offline');
       const r = await board.submit(id, run);
+      if (r.best === Math.floor(run.score)) board.saveGhost(run.score, seed, COURSE, trace);      // this run holds the place now
       fetchRivals();
-      $('worldMsg').textContent = `🌍 World rank #${r.rank} on ${label}` + (r.best > Math.floor(run.score) ? ` (your best: ${r.best})` : '');
+      $('worldMsg').textContent = r.held ? 'Wow, what a run! It will show on the leaderboard after a quick check.' : `🌍 World rank #${r.rank} on ${label}` + (r.best > Math.floor(run.score) ? ` (your best: ${r.best})` : '');
     } catch (e) {
       if (/bad name/.test(e.message)) { $('worldMsg').textContent = 'That nickname is not allowed. Pick another.'; $('nameRow').classList.remove('hidden'); pendingPost = send; return; }
       $('worldMsg').textContent = 'Leaderboard not reachable. This run was not posted.';
@@ -1526,7 +1648,7 @@ async function loadBoard() {
   $('boardMe').textContent = '';
   $('boardMsg').textContent = 'Loading…';
   try {
-    const r = await board.top('all', 'medium');
+    const [r, racers] = await Promise.all([board.top('all', 'medium'), board.ghosts(COURSE)]);
     if (req !== boardReq) return;
     $('boardMsg').textContent = r.rows.length ? '' : 'No scores yet. Be the first!';
     for (const row of r.rows) {
@@ -1537,11 +1659,36 @@ async function loadBoard() {
       li.querySelector('.bname').textContent = row.name;
       li.querySelector('.bscore').textContent = row.score;
       li.querySelector('.bdist').textContent = row.distance + ' m';
+      if (racers.has(row.name + '|' + row.score)) {
+        const b = document.createElement('button');
+        b.className = 'race';
+        b.textContent = 'Race';
+        b.setAttribute('aria-label', `Race ${row.me ? 'your own' : row.name + "'s"} ghost`);
+        b.onclick = () => raceRow(row, b);
+        li.appendChild(b);
+      }
       list.appendChild(li);
     }
     if (r.me && r.me.rank > r.rows.length) $('boardMe').textContent = `You: #${r.me.rank} with ${r.me.score}`;
   } catch {
     if (req === boardReq) $('boardMsg').textContent = 'Leaderboard not reachable. Check your connection.';
+  }
+}
+// Race a run from the leaderboard: its course, its score to beat and its ghost.
+async function raceRow(row, btn) {
+  audio.click();
+  btn.disabled = true;
+  try {
+    const r = await board.ghost(row.name, row.score);
+    const c = { seed: Number(r.seed) >>> 0, diff: 'medium', score: row.score, name: row.me ? 'Your best' : row.name, own: row.me };
+    loadTrace(c, r.data);
+    if (!c.seed || !c.trace) throw new Error('bad ghost');
+    if (g.state !== 'board') return;                 // left the board while it loaded
+    challenge = c;
+    startRun('challenge');
+  } catch {
+    btn.disabled = false;
+    $('boardMsg').textContent = 'That ghost could not be loaded. Try again.';
   }
 }
 $('boardBtn').onclick = () => {
@@ -1560,7 +1707,10 @@ async function shareRun() {
   url.searchParams.set('seed', String(g.seed));
   url.searchParams.set('diff', g.runDiffKey || g.diffKey);
   url.searchParams.set('score', String(Math.floor(g.score)));
-  const text = `I scored ${Math.floor(g.score)} on Buoy Runner. Same course, can you beat it?`;
+  const me = board.getName(), trace = recorder.encode(COURSE, SKINS.indexOf(g.skin));
+  if (me) url.searchParams.set('by', me);
+  if (trace) url.hash = 'g=' + trace + 'x';
+  const text = `I scored ${Math.floor(g.score)} on Buoy Runner. ${trace ? 'Race my ghost' : 'Same course'}, can you beat it?`;
   try {
     if (navigator.share) { await navigator.share({ title: 'Buoy Runner challenge', text, url: url.href }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1579,7 +1729,7 @@ function rigFront() { return camera.aspect < 0.8 ? RIG_FRONT_TALL : RIG_FRONT_WI
 const RIG_OVER = { theta: 0.4, r: 5.2, h: 2.1, lookX: 1.9, lookY: 0.95, lookZ: 0, follow: 1, lookFollow: 1 };
 const RIG_CHASE = { theta: Math.PI, r: 5.8, h: 2.75, lookX: 0, lookY: 1.2, lookZ: -8, follow: 0.6, lookFollow: 0.7 };   // low, close behind the bot
 const RIG_OVER_TALL = { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 };
-const IDLE_STATES = new Set(['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board']);
+const IDLE_STATES = new Set(['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board', 'season']);
 // Per-frame arguments for the modules' update(), filled in place each frame.
 const CTX = { spawner: {}, taps: {}, boss: {}, scenery: {} };
 const RIG_SWOOP = { theta: 0.5, r: 5.0, h: 1.8, lookX: 0, lookY: 0.95, lookZ: 0, follow: 1, lookFollow: 1 };
@@ -1684,6 +1834,8 @@ function update(rawDt) {
       g.camDip = 0.14;
       particles.burst(player.x, player.ground + 0.05, player.z, 6, '#d9c4a0', { speed: 2, up: 1.2, size: 0.1, life: 0.35, spread: 0.5, grav: 4 });
     }
+    if (g.mode !== 'tutorial') recorder.sample(dt, g.distance, player, RIDE.height * g.rideA);
+    ghostEvents(dt);
     const sc = CTX.spawner;      // reused every frame: no new object to collect
     sc.player = player; sc.dt = dt; sc.t = g.t; sc.speed = g.speed; sc.powers = g.powers; sc.magnetRadius = g.magnetRadius;
     spawner.update(sc, events);
@@ -1744,6 +1896,7 @@ function update(rawDt) {
     g.dyingT += rawDt;
     g.speed = Math.max(0, g.speed - 40 * dt);
     player.z -= g.speed * dt * 0.3;
+    ghost?.update(dt, g.distance, g.t);                                     // it runs on while you fall
     player.root.rotation.x = Math.min(1.2, player.root.rotation.x + dt * 5);  // knocked onto its back
     player.update(dt, 0, 'dead', g.powers, g.t);
     if (g.dyingT >= (settings.reduceMotion ? 0.6 : 1.0)) { if (canRevive()) offerRevive(); else gameOver(); }
@@ -1784,6 +1937,15 @@ function update(rawDt) {
   scenery.update(nc);
   if (scenery.zone !== g.zone) { g.zone = scenery.zone; if (g.state === 'playing' && ZONE_TEXT[g.zone]) toast(ZONE_TEXT[g.zone], 2.2); }
   weather.cover = Math.max(atmosphere.under, atmosphere.gut);
+  if (SEASON) weather.drift = (1 - Math.max(atmosphere.under, atmosphere.gut)) * (g.mode === 'tutorial' && g.state !== 'menu' ? 0 : 1);
+  if (lanterns) {
+    lanterns.update(g.distance, player, g.mode !== 'tutorial', g.state === 'playing', g.real);
+    if (!g.lanternTip && g.state === 'playing' && g.distance > 25 && g.mode !== 'tutorial') {
+      g.lanternTip = true;
+      if (winter.done() === 0) toast('Run beside a blue lantern to light it', 2.6);
+    }
+  }
+  scarf?.update(g.state === 'playing' ? g.speed : 0, g.real);
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
   atmosphere.aurora += ((g.zone === 'ice' || g.zone === 'deep' ? 1 : 0.6) - atmosphere.aurora) * Math.min(1, rawDt * 0.5);
@@ -1918,9 +2080,10 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  board.lock();           // these hooks can set any score, so a debug run is never posted
+  window.__buoy = { lanterns, winter, items, SEASON, get scarf() { return scarf; }, trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
-    setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
+    setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; }, get ghost() { return ghost; }, recorder, shareRun };
 }
 
 // ---------- boot ----------
@@ -1929,7 +2092,10 @@ new GLTFLoader().load(
   (gltf) => {
     // v55: the bot is built in code as a smooth nun buoy; the Blender file still lends its materials.
     const bot = buildBot(gltf.scene.getObjectByName('BuoyBot') || gltf.scene, 'nun');
+    ghost = new Ghost(scene, bot.clone(), quality, (d) => RIDE.height * rideLift(d));
     player = new Player(scene, bot, quality);
+    scarf = new Scarf(bot);
+    wearScarf();
     bendObject(scene);   // world, bot, effects and particles all follow the track bend
     warmAll();
     selectSkin(g.skin);
@@ -2021,6 +2187,6 @@ function runShortcut() {
 
 // ---------- updates (src/update.js) ----------
 // The "Update ready" button shows on the menu or game-over screen, never during a run.
-const CALM = new Set(['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies', 'board']);
+const CALM = new Set(['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies', 'board', 'season']);
 function showUpdate() { updates.showBar(CALM.has(g.state)); }
 if (!params.has('nosw')) updates.start(showUpdate);

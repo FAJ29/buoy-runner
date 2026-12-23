@@ -123,6 +123,11 @@ button.play { width: 100%; font-size: 24px; font-weight: 800; font-stretch: 75%;
 .missions .mreward { font-weight: 700; color: var(--sun); font-variant-numeric: tabular-nums; }
 .missions .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .missions .fill { height: 100%; background: var(--lagoon); }
+.season { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; text-align: left; border-radius: var(--r-s); padding: 8px 11px; font-size: 13.5px; background: rgba(159, 214, 245, 0.16); }
+.season small { grid-column: 1 / -1; font-size: 12.5px; font-weight: 500; color: var(--mist); }
+#seasonCount { color: var(--sun); font-variant-numeric: tabular-nums; }
+#seasonInfo { margin: 0 0 12px; }
+#seasonList li.got { background: rgba(255, 210, 63, 0.14); }
 .challenge { padding: 10px 12px; border-radius: var(--r-m); background: rgba(255, 210, 63, 0.14); border: 1px solid rgba(255, 210, 63, 0.5); font-size: 14px; }
 
 /* ---------- in a run ---------- */
@@ -158,6 +163,11 @@ button.play { width: 100%; font-size: 24px; font-weight: 800; font-stretch: 75%;
 .hud-top .hudbtn + .hudbtn { margin-left: -6px; }
 /* Below the stats row, wherever the iPhone status bar pushes it. */
 #powers { position: absolute; left: 14px; top: calc(max(12px, env(safe-area-inset-top)) + 64px); pointer-events: none; display: flex; flex-direction: column; gap: 6px; }
+.ghoststat {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); background: rgba(6, 23, 43, 0.6); color: #bfefff;
+  border-radius: 999px; padding: 5px 13px; font-size: 14px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.ghoststat b { color: #fff; }
 .power { background: rgba(6, 23, 43, 0.6); border-radius: var(--r-s); padding: 4px 9px 6px; width: 140px; font-size: 12px; font-weight: 700; }
 .power .bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); margin-top: 3px; overflow: hidden; }
 .power .fill { height: 100%; width: 100%; }
@@ -272,6 +282,8 @@ textarea#saveCode { width: 100%; font: 12px ui-monospace, monospace; resize: ver
 .board { list-style: none; padding: 0; margin: 6px 0; font-size: 14.5px; display: grid; gap: 4px; }
 .board li { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; background: var(--raise); border-radius: var(--r-s); padding: 8px 12px; align-items: baseline; }
 .board li.me { background: var(--buoy-soft); box-shadow: inset 0 0 0 1.5px var(--buoy); font-weight: 700; }
+.board li:has(.race) { grid-template-columns: 34px 1fr auto auto; align-items: center; }
+.board .race { padding: 7px 13px; font-size: 13px; border-radius: 999px; }
 .board .brank { color: var(--mist); font-weight: 800; font-stretch: 75%; font-variant-numeric: tabular-nums; }
 .board li:nth-child(-n+3) .brank { color: var(--sun); }
 .board .bscore { font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -299,7 +311,7 @@ textarea#saveCode { width: 100%; font: 12px ui-monospace, monospace; resize: ver
 #loadText { color: var(--mist); }
 
 /* Long panels scroll with a finger, and their Done button stays in view at the bottom. */
-#trophies .panel > .buttons:last-child, #shop .panel > .buttons:last-child, #board .panel > .buttons:last-child, #settings .panel > .buttons:last-child {
+#trophies .panel > .buttons:last-child, #shop .panel > .buttons:last-child, #board .panel > .buttons:last-child, #season .panel > .buttons:last-child, #settings .panel > .buttons:last-child {
   position: sticky; bottom: -22px; margin: 10px -22px -22px; padding: 12px 22px calc(14px + env(safe-area-inset-bottom) * 0.3);
   background: #0a1c33; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-l) var(--r-l);
 }

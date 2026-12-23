@@ -593,7 +593,16 @@ export class Spawner {
     if (this.zone(d) === 'gut') return this._gutRow(z, d);
     if (this.zone(d) === 'dive') {
       // The dive: the kraken's arms, one after another, until it lets go (calm). Then only coins.
-      if (this.calm) { this._coinLine([1, 0, 1, 2][this.carve++ % 4], z, 7); return 0; }
+      if (this.calm) {
+        // Draws the same random numbers and takes the same space as the arm it replaces: how fast you beat the
+        // kraken must not change the course after it, or a friend on the same seed gets another one.
+        R(); R();
+        this.lastSpecial = d;
+        const n = Math.round(d / 22);
+        this._coinLine([1, 0, 1, 2][n % 4], z, 7);
+        this._coinLine([1, 0, 1, 2][(n + 1) % 4], z - 19, 7);
+        return 22;
+      }
       const extra = this._tentacleRow(z, d);
       this.obstacles.forEach((o) => { if (o.on && o.type === 'tentacle' && !o.struck) o.boss = true; });      // a tap sends it back
       return extra + 6;

@@ -8,6 +8,10 @@ const TILE = 24;
 const TILES = 8;
 import { WATER_Y, seaMaterial } from './water.js';
 import { zoneAt, pieceAt, BEAT } from './scenery.js';
+import { SEASON } from './season.js';
+import { deckSnow, archBulbs } from './winter.js';
+
+const WINTER = SEASON?.id === 'winter';
 
 // Pieces that leave the water beside the walkway free, so a buoy may float anywhere in their beat.
 const CLEAR = new Set(['open', 'turbine', 'sailboat', 'jelly']);
@@ -21,6 +25,9 @@ const DECKS = {
   ice: { deck: '#e2f2fa', seam: '#a5d6ee', seamGap: 2.25, lane: '#5aa9d6', rail: '#3b7fb8', post: '#ffffff', drumA: '#ffffff', drumB: '#cfe9f6' },
 };
 export const DECK_FOR = { harbour: 'quay', oil: 'steel', ice: 'ice', gut: 'bone' };
+// In winter the two harbor stretches have strings of light over the deck.
+if (WINTER) { Object.assign(DECKS.wood, SEASON.deck); DECKS.pier = DECKS.wood; DECK_FOR.coast = 'pier'; }
+const ARCHES = new Set(WINTER ? ['pier', 'quay'] : []);
 
 function tileGeometry(style = 'wood') {
   const c = DECKS[style];
@@ -37,6 +44,7 @@ function tileGeometry(style = 'wood') {
       p.push(cyl(0.5, 5, z % 12 ? c.drumB : c.drumA, s * 2.8, -0.6, -z - 3, 10, Math.PI / 2));
     }
   }
+  if (WINTER && style !== 'ice' && style !== 'bone') deckSnow(p, TILE, ARCHES.has(style));
   return merged(p);
 }
 
@@ -49,9 +57,9 @@ function buoyGeometry() {
   ]);
 }
 
-function lampGeometry() {
-  const p = [];
-  for (const s of [-1, 1]) for (let z = 0; z < TILE; z += 6) p.push(new THREE.SphereGeometry(0.12, 8, 6).translate(s * 3.6, 0.99, -z - 1));
+function lampGeometry(arches = false) {
+  const p = arches ? archBulbs() : [];
+  for (const s of [-1, 1]) for (let z = 0; z < TILE; z += 6) p.push((arches ? new THREE.SphereGeometry(0.12, 8, 6).toNonIndexed() : new THREE.SphereGeometry(0.12, 8, 6)).translate(s * 3.6, 0.99, -z - 1));
   return merged(p.map((g) => { g.deleteAttribute('uv'); return g; }));
 }
 
@@ -72,20 +80,22 @@ export class World {
     // Lamps on the rail posts: plain caps by day, glowing at night.
     this.lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.lampBase = new THREE.Color(0xffd98a);
-    const lg = lampGeometry();
+    const lg = this.lampGeo = lampGeometry();
+    this.archGeo = ARCHES.size ? lampGeometry(true) : lg;
 
     this.tileGeos = {};
     for (const k of Object.keys(DECKS)) this.tileGeos[k] = tileGeometry(k);
     // One hidden copy of each biome's deck, so spawner.warm() draws it at Play. Without it, the first
     // harbour, oil or ice tile uploads its geometry in the middle of a run.
     for (const k of Object.keys(DECKS)) {
-      if (k === 'wood') continue;
+      if (k === 'wood' && !WINTER) continue;       // the plain deck is on screen at the start, except in winter
       const w = new THREE.Mesh(this.tileGeos[k], vcMaterial);
       w.visible = false;
       w.frustumCulled = false;
       w.position.y = -50;
       scene.add(w);
     }
+    if (this.archGeo !== lg) for (const geo of [lg, this.archGeo]) { const w = new THREE.Mesh(geo, this.lampMat); w.visible = false; w.position.y = -50; scene.add(w); }
     const tg = this.tileGeos.wood;
     this.tiles = [];
     for (let i = 0; i < TILES; i++) {
@@ -139,8 +149,9 @@ export class World {
 
   // A tile takes the deck look of the biome at its far end.
   _style(tile) {
-    const g = this.tileGeos[DECK_FOR[zoneAt(TILE - tile.position.z)] || 'wood'];
+    const k = DECK_FOR[zoneAt(TILE - tile.position.z)] || 'wood', g = this.tileGeos[k], l = ARCHES.has(k) ? this.archGeo : this.lampGeo;
     if (tile.geometry !== g) tile.geometry = g;
+    if (tile.children[0].geometry !== l) tile.children[0].geometry = l;
   }
 
   _placeBuoy(b, z) {

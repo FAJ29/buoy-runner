@@ -1,5 +1,5 @@
 // Release stamp. Run it last, after every other change, right before the release commit:
-//   node tools/stamp.mjs v68       sets the version in sw.js and src/config.js, and writes the fingerprints
+//   node tools/stamp.mjs v68       sets the version in sw.js, src/config.js and index.html, and writes the fingerprints
 //   node tools/stamp.mjs --check   changes nothing; fails if the version or a fingerprint is out of date
 // Phones compare every downloaded file with its fingerprint and refuse a version that does not match.
 import fs from 'node:fs';
@@ -14,11 +14,13 @@ const check = process.argv[2] === '--check';
 const version = process.argv[2];
 if (!check && !/^v\d+$/.test(version || '')) { console.error('usage: node tools/stamp.mjs vNN | --check'); process.exit(2); }
 
-let sw = read('sw.js').toString(), config = read('src/config.js').toString();
+let sw = read('sw.js').toString(), config = read('src/config.js').toString(), html = read('index.html').toString();
 if (!check) {
   sw = sw.replace(/VERSION = 'buoy-runner-v\d+'/, `VERSION = 'buoy-runner-${version}'`);
   config = config.replace(/APP_VERSION = 'v\d+'/, `APP_VERSION = '${version}'`);
   fs.writeFileSync(new URL('src/config.js', root), config);
+  html = html.replace(/data-version="v\d+"/, `data-version="${version}"`);
+  fs.writeFileSync(new URL('index.html', root), html);
 }
 const name = sw.match(/VERSION = '(buoy-runner-v\d+)'/)[1];
 const app = config.match(/APP_VERSION = '(v\d+)'/)[1];
@@ -26,6 +28,8 @@ const list = [...sw.match(/const PRECACHE = \[([\s\S]*?)\];/)[1].matchAll(/'([^'
 
 const problems = [];
 if (name !== `buoy-runner-${app}`) problems.push(`sw.js is ${name}, config.js is ${app}`);
+const page = html.match(/<html[^>]* data-version="(v\d+)"/)?.[1];
+if (page !== app) problems.push(`index.html is ${page}, config.js is ${app}`);
 const files = {};
 for (const url of list) {
   let data;
