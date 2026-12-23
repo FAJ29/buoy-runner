@@ -610,6 +610,10 @@ export class Spawner {
   _doorRow(z, d) {
     const [hole, wall] = shuffle([0, 1, 2]);
     this.pat = null;
+    if (this.diff.lesson) {
+      for (let l = 0; l < 3; l++) { const o = this._obstacle('gap', l, z); o.door = o.sign.visible = true; }
+      return 0;
+    }
     const o = this._obstacle('gap', hole, z);
     o.door = o.sign.visible = true;
     this._obstacle('block', wall, z);

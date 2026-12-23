@@ -234,9 +234,10 @@ spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
 spawner.lift.max = RIDE.height;
 // Under the jetty: a hole is a way down where no set piece stands over the whole trip.
 const trip = new Under(scene, spawner);
-spawner.doors = () => (g.mode === 'tutorial' ? [] : doorsAt());
+const LESSON = 400;        // the tutorial's one way down (metres); holes over all three lanes, so everybody meets it
+spawner.doors = () => (g.mode === 'tutorial' ? [LESSON] : doorsAt());
 spawner.door = (d) => {
-  if (g.mode === 'tutorial') return false;
+  if (g.mode === 'tutorial') return d >= LESSON && d < LESSON + 40;
   const end = d + tripLength(speedAt(diff(), d));
   for (let x = d; x < end + 10; x += 10) if (rideAt(x) >= 0 || jetAt(x) >= 0 || bossAt(x, 20) >= 0 || diveAt(x) >= 0 || gutAt(x) >= 0) return false;
   return true;
@@ -693,10 +694,19 @@ function gutEvents() {
   }
 }
 
+// A swipe down a little early still reaches the blue hole: the slide lasts until it gets there.
+function reachDoor() {
+  for (const o of spawner.obstacles) {
+    if (!o.on || !o.live || !o.door || o.lane !== player.lane) continue;
+    const secs = (player.z - o.z) / g.speed;
+    if (secs > 0 && secs < 1.2) player.sliding = Math.max(player.sliding, secs + 0.1);
+  }
+}
+
 // Under the jetty: words, sound and the launch. The trip itself is in under.js.
 const underRuns = () => Number(store.get('buoyRunner.unders', 0)) || 0;      // trips made so far, for the hints
 function underEvents(dt) {
-  if (!g.doorSaid && underRuns() < 3) {
+  if (!g.doorSaid && underRuns() < 3 && g.mode !== 'tutorial') {
     const o = spawner.obstacles.find((x) => x.on && x.door && player.z - x.z > 0 && player.z - x.z < 2.2 * g.speed);
     if (o) { g.doorSaid = true; toast(touch ? 'Blue hole: swipe down to go under' : 'Blue hole: press down to go under', 2.6); }
   }
@@ -761,7 +771,7 @@ function gameOver() {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
       storms: g.storms, snows: g.snows, bosses: g.bosses, diff: g.runDiffKey || g.diffKey,
-      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, guts: g.tally.guts, swings: g.tally.swings, zaps: g.tally.zaps };
+      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, guts: g.tally.guts, swings: g.tally.swings, zaps: g.tally.zaps, unders: g.unders, roofs: g.roofs };
     runLog.add(run);
     const fresh = trophies.check(stats.record(run), run);
     for (const t of fresh) lines.push(`${t.icon} Trophy: ${t.name} +${t.reward}`);
@@ -980,7 +990,7 @@ function onInput(action, src, px = -1, py = -1) {
     else if (action === 'up' && trip.up(g.distance)) { audio.jump(); g.jumps++; buzz(12); }
     else if (action === 'down' && trip.flying) { /* wait for the roofs */ }
     else if (action === 'up') { if (player.jump()) { audio.jump(); g.jumps++; buzz(8); } }
-    else if (action === 'down') { player.slide(); audio.slide(); g.slides++; buzz(8); }
+    else if (action === 'down') { player.slide(); reachDoor(); audio.slide(); g.slides++; buzz(8); }
     else if (action === 'pause') pause(true);
     if (g.hint && g.hint.answers.includes(action)) endHint();
   } else if (g.state === 'paused') {
@@ -1049,7 +1059,7 @@ $('trophyBtn').onclick = () => {
     ['Coins collected', s.coins], ['Most coins in a run', s.bestCoins], ['Best coin streak', s.bestStreak], ['Best flow', '×' + s.bestFlow],
     ['Close calls', s.near], ['Obstacles smashed', s.smashes], ['Power-ups', s.powers], ['Jumps', s.jumps], ['Slides', s.slides],
     ['Life ring saves', s.lifeSaves], ['Revives bought', s.revives], ['Wave rides', s.rides], ['Jet ski ramps', s.ramps], ['Krakens beaten', s.krakens], ['Kraken escapes', s.guts],
-    ['Rope swings', s.swings], ['Orbs zapped', s.zaps], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
+    ['Rope swings', s.swings], ['Orbs zapped', s.zaps], ['Trips under the jetty', s.unders], ['Roof landings', s.roofs], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
   const dl = $('statList');
   dl.innerHTML = '';
   for (const [k, v] of rows) {
@@ -1168,16 +1178,16 @@ const events = {
   },
   // Slid into a glowing hole: down under the jetty.
   door(o) {
-    trip.enter(o, player, speedAt(diff(), -o.z), g.seed);
+    trip.enter(o, player, speedAt(diff(), -o.z), g.seed, g.mode === 'tutorial');
     g.unders++;
     const n = underRuns();
-    store.set('buoyRunner.unders', String(n + 1));
+    if (g.mode !== 'tutorial') store.set('buoyRunner.unders', String(n + 1));
     g.lens = Math.max(g.lens || 0, 0.8); g.heavyT = 1.2;
     later(1, () => audio.splash(true));
     buzz([20, 20, 30]);
     addFlow();
     spray.burst(o.cx, 0.1, o.z, 26, '#e8f7ff', { speed: 4, up: 8, size: 0.2, life: 0.8, spread: 0.8 });
-    if (n < 3) toast('One breath! Follow the coins to the light', 2.4);
+    if (n < 3 && g.mode !== 'tutorial') toast('One breath! Follow the coins to the light', 2.4);
   },
   smash(o) {
     g.smashes++;
@@ -1301,6 +1311,9 @@ const HINTS = {
   gap: { text: touch ? 'Swipe up to jump the gap!' : 'Press ↑ to jump the gap!', answers: ['up', 'left', 'right', 'tap'] },
   barrel: { text: touch ? 'Barrel! Jump it or swipe aside' : 'Barrel! Jump it or change lane', answers: ['up', 'left', 'right'] },
   crane: { text: touch ? 'Swipe down to slide under the net!' : 'Press ↓ to slide under the net!', answers: ['down', 'left', 'right'] },
+  door: { text: touch ? 'Blue hole: swipe down to go under!' : 'Blue hole: press ↓ to go under!', answers: ['down', 'up', 'left', 'right'] },
+  pile: { text: touch ? 'Swipe left or right round the piles!' : 'Press ← or → to go round the piles!', answers: ['left', 'right'] },
+  hatch: { text: touch ? 'Daylight! Swipe up to shoot out' : 'Daylight! Press ↑ to shoot out', answers: ['up'] },
   gull: { text: touch ? 'Seagulls! Swipe down to slide under' : 'Seagulls! Press ↓ to slide under', answers: ['down', 'left', 'right'] },
 };
 let hintsSeen = new Set();   // per tutorial run
@@ -1312,18 +1325,22 @@ function updateHint() {
     return;
   }
   if (hintsSeen.size >= Object.keys(HINTS).length) return;
+  // The opening is no obstacle: time waits just before the launch until the swipe comes.
+  if (trip.window && !hintsSeen.has('hatch') && trip.at - g.distance < UNDER.arm * trip.v) return showHint('hatch', { on: true, live: true, z: -trip.launchAt });
+  if (trip.state === 'under' && trip.a < 0.97) return;      // not while the camera is still on its way down
   const lead = g.speed * 1.1;
   for (const o of spawner.obstacles) {
-    if (!o.on || !o.live || o.flying || !HINTS[o.type] || hintsSeen.has(o.type)) continue;
+    const type = o.door ? 'door' : o.type;
+    if (!o.on || !o.live || o.flying || !HINTS[type] || hintsSeen.has(type) || (o.base < 0) !== (trip.state === 'under')) continue;
     const ahead = player.z - o.z;
     const inLane = Math.abs(o.cx - player.x) < (o.hit?.hw ?? 1) + 0.5;
-    if (ahead > 0 && ahead < lead && inLane) {
-      g.hint = { o, type: o.type, answers: HINTS[o.type].answers };
-      $('hint').textContent = HINTS[o.type].text;
-      $('hint').classList.add('show');
-      return;
-    }
+    if (ahead > 0 && ahead < lead && inLane) return showHint(type, o);
   }
+}
+function showHint(type, o) {
+  g.hint = { o, type, answers: HINTS[type].answers };
+  $('hint').textContent = HINTS[type].text;
+  $('hint').classList.add('show');
 }
 function endHint() {
   if (!g.hint) return;

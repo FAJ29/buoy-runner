@@ -14,7 +14,7 @@ export const UNDER = {
   floor: -5,                    // seabed level; the deck is 0
   time: 4.2,                    // from the hole to the next opening: one breath
   rows: [1.1, 2.0, 2.9],        // when the rows of piles come
-  arm: 0.75,                    // a swipe up counts from this long before the opening
+  arm: 0.95,                    // a swipe up counts from this long before the opening
   peak: 5.5, pop: 1.6,          // how high it shoots out: with the swipe, and without
   coinStep: 0.12,               // time between two coins (at least 2.2 m)
 };
@@ -97,8 +97,8 @@ export class Under {
     this.seabed.visible = this.hatch.visible = this.shaft.visible = false;
   }
 
-  // The bot slid into the hole o. v: the course's speed there.
-  enter(o, player, v, seed) {
+  // The bot slid into the hole o. v: the course's speed there. easy: the tutorial's trip, with one row of piles.
+  enter(o, player, v, seed, easy = false) {
     const d = -o.z, S = this.spawner;
     const R = this.R = rng(((seed ^ 0x3b1d) + Math.round(d * 8) * 31 + o.lane * 7919) >>> 0 || 1);
     Object.assign(this, { state: 'under', armed: false, landed: false, v, t: 0, from: d, at: d + UNDER.time * v });
@@ -112,13 +112,14 @@ export class Under {
     // Each row stands in the lane the bot is in; the coins show the free one beside it. Now and then
     // that one has a log to jump as well.
     let lane = o.lane, x = d + 0.55 * v;
-    UNDER.rows.forEach((at, i) => {
+    const rows = easy ? [1.7] : UNDER.rows;
+    rows.forEach((at, i) => {
       const next = lane === 1 ? (R() < 0.5 ? 0 : 2) : 1, third = 3 - lane - next, z = d + at * v;
       S.put('pile', lane, -z, UNDER.floor);
-      if (R() < 0.75) S.put(R() < 0.5 ? 'pile' : 'log', third, -z, UNDER.floor);
+      if (R() < 0.75 && !easy) S.put(R() < 0.5 ? 'pile' : 'log', third, -z, UNDER.floor);
       const jump = i > 0 && R() < 0.45;
       if (jump) S.put('log', next, -z, UNDER.floor);
-      const to = i + 1 < UNDER.rows.length ? z + 0.3 * v : this.at - 0.5 * v;
+      const to = i + 1 < rows.length ? z + 0.3 * v : this.at - 0.5 * v;
       this._coins(next, x, to, (c) => UNDER.floor + 0.9 + (jump ? Math.max(0, 1 - ((c - z) / (0.3 * v)) ** 2) : 0));
       x = to + 0.25 * v;
       lane = next;
