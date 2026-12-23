@@ -1,11 +1,9 @@
 // All sound is generated with Web Audio: no audio files, nothing to license.
 // Call unlock() from a user gesture (iOS needs that), tick() every frame for the music.
+// The run's music is in music.js; the menu track is here.
+import { RunMusic } from './music.js';
 
 const NOTE = (n) => 440 * 2 ** ((n - 69) / 12); // MIDI note number to Hz
-
-// Two-bar loop in A minor, eighth-note steps.
-const BASS = [45, 45, 57, 45, 48, 48, 60, 48, 43, 43, 55, 43, 40, 40, 52, 47];
-const LEAD = [69, 72, 76, 72, 67, 72, 76, 79, 67, 71, 74, 71, 64, 67, 71, 76];
 
 // Menu track: a calm four-bar loop in C major (C, Am, F, G), eighth-note steps at 84 bpm.
 const MENU_CHORDS = [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59]];
@@ -33,7 +31,6 @@ export class GameAudio {
     this.s = settings;   // { master, music, sfx, muted } (0..1), shared with the settings screen
     this.ctx = null;
     this.musicOn = false;
-    this.energy = 0;      // 0..1, raises tempo and adds the lead line
     this.combo = 0;
     this.lastCoin = 0;
   }
@@ -71,6 +68,7 @@ export class GameAudio {
       src.connect(ctx.destination);
       src.start(0);
       this._buildAmbience();
+      this.score = new RunMusic(ctx, this.noise);
       this.tracks = {};
       for (const name of ['menu', 'run']) {
         const bus = ctx.createGain();
@@ -302,7 +300,7 @@ export class GameAudio {
       tr.bus.gain.setValueAtTime(tr.bus.gain.value, t);
       if (name === track) {
         tr.bus.gain.linearRampToValueAtTime(1, t + FADE);
-        if (tr.until < t) { tr.step = 0; tr.next = t + 0.05; }
+        if (tr.until < t) { tr.step = 0; tr.next = t + 0.05; if (name === 'run') this.score.reset(); }
         tr.until = Infinity;
       } else {
         tr.bus.gain.linearRampToValueAtTime(0, t + FADE);
@@ -323,10 +321,10 @@ export class GameAudio {
     for (const name in this.tracks) {       // for..in: no array of entries made every frame
       const tr = this.tracks[name];
       if (tr.until <= now) continue;
-      const stepDur = name === 'run' ? 60 / (108 + 34 * this.energy) / 2 : 60 / 84 / 2;
       if (tr.next < now - 0.2) tr.next = now + 0.05; // after a stall
       while (tr.next < now + 0.15 && tr.next < tr.until) {
-        if (name === 'run') this._musicStep(tr.step % 16, tr.next - now, stepDur, tr.bus);
+        const stepDur = name === 'run' ? this.score.stepTime : 60 / 84 / 2;
+        if (name === 'run') this.score.step(tr.next, stepDur, tr.bus);
         else this._menuStep(tr.step % 32, tr.next - now, stepDur, tr.bus);
         tr.step++;
         tr.next += stepDur;
@@ -349,15 +347,5 @@ export class GameAudio {
     if (i % 2 === 1) this._noise(0.05, { freq: 6000, vol: 0.04, type: 'highpass', at, bus });                  // shaker
     const m = MENU_MELODY[i];
     if (m) this._tone(NOTE(m), dur * 1.8, { type: 'triangle', vol: 0.17, at, attack: 0.02, bus });
-  }
-
-  _musicStep(i, at, dur, bus) {
-    this._tone(NOTE(BASS[i]), dur * 0.9, { type: 'triangle', vol: 0.32, at, bus });
-    if (i % 4 === 0) this._tone(150, 0.14, { type: 'sine', to: 45, vol: 0.55, at, bus });            // kick
-    if (i % 4 === 2) this._noise(0.12, { freq: 1800, vol: 0.22, q: 0.7, at, bus });                  // snare
-    this._noise(0.035, { freq: 8000, vol: i % 2 ? 0.05 : 0.08, type: 'highpass', at, bus });          // hat
-    if (this.energy > 0.15 && (i % 2 === 0 || this.energy > 0.6)) {
-      this._tone(NOTE(LEAD[i]), dur * 0.8, { type: 'square', vol: 0.05 + 0.04 * this.energy, at, bus });
-    }
   }
 }

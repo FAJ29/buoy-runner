@@ -434,7 +434,6 @@ function toMenu() {
   audio.setPaused(false);
   newRun();
   audio.startMusic('menu');
-  audio.energy = 0;
   setState('menu', 'menu');
   refreshMenu();
 }
@@ -1581,7 +1580,6 @@ function update(rawDt) {
     const base = speedAt(diff(), g.distance);
     g.rideA = rideNow();
     g.speed = base * (g.powers.speed > 0 ? POWERS.speed.mult : 1) * (1 + (RIDE.speed - 1) * g.rideA) * (g.jetK >= 0 ? JET.speed : 1);
-    audio.energy = clamp((base - diff().start) / 18, 0, 1);
     const step = g.speed * dt;
     g.distance += step;
     g.score += step * SCORE.perMeter * mult();
@@ -1717,6 +1715,7 @@ function update(rawDt) {
   kraken.update(g.diveA, spawner.calm, player, g.real, rawDt, ch ? -ch.mouth : null);
   atmosphere.farBoost = ch ? 90 * Math.min(1, (GUT.charge - ch.x) / 25) : 0;     // clearer water so you see it coming
   audio.ambience(g.zone, Math.max(g.diveA, gutU * (1 - g.gutA)), g.gutA, g.state === 'playing' || g.state === 'intro', g.real);
+  audio.score?.hear(g, boss, ch, rawDt);       // the music follows speed, flow, close calls and bosses (music.js)
   // The mouth stands across the route at the end of every swallowing dive.
   const gk = routed ? gutAt(g.distance) : -1;
   gut.update(g.gutA, player.z, ch ? -ch.mouth : gk >= 0 ? -gutStart(gk) : null, g.real);
