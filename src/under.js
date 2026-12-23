@@ -5,8 +5,8 @@
 //
 // The trip does not touch the course: a hole at one distance always leads to the same tunnel and the same roofs.
 import * as THREE from 'three';
-import { LANES, HIT, PHYS } from './config.js';
-import { UNDER, roofPlan, ROOF, BOX, RISE, LEAD, LATE, OUT } from './underplan.js';
+import { LANES, PHYS } from './config.js';
+import { UNDER, roofPlan, tripLength, ROOF, BOX, RISE, FLIGHT, LEAD, LATE, OUT } from './underplan.js';
 import { rng } from './meta.js';
 import { box, longBox, cyl, cone, blob, tube, merged, vcMaterial } from './geo.js';
 

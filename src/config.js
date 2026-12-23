@@ -2,11 +2,11 @@
 // The player runs toward -Z; lane 0 is on the left of the screen.
 
 // Shown in Settings. Keep in step with VERSION in sw.js.
-export const APP_VERSION = 'v71';
+export const APP_VERSION = 'v72';
 
 // Fingerprint of the course a seed builds. A ghost only runs on the course it was recorded on. When a change
 // moves obstacles, tools/ghost-test.mjs fails and prints the new value to put here.
-export const COURSE = '5b2f67';
+export const COURSE = 'd8d8cd';
 
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
