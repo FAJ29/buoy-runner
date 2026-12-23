@@ -1693,7 +1693,8 @@ function update(rawDt) {
         if (!w && g.weather === 'snow') g.snows++;
         g.weather = w;
         weather.set(w);
-        if (w === 'rain') toast('🌧 Rain! Lightning strikes glowing lanes', 2.4);
+        if (weather.cover > 0.5) { /* under the sea nobody hears of the weather */ }
+        else if (w === 'rain') toast('🌧 Rain! Lightning strikes glowing lanes', 2.4);
         else if (w === 'snow') toast('❄ Snow! Giant snowballs are rolling', 2.4);
         else toast('☀ The sky clears', 1.4);
       }
