@@ -40,3 +40,5 @@ jobs:
         run: SEASON=winter node tools/perf-test.mjs http://localhost:8123
       - name: Race a ghost on the same course
         run: node tools/ghost-test.mjs http://localhost:8123
+      - name: Every bot scores the same, old saves keep everything
+        run: node tools/economy-test.mjs http://localhost:8123

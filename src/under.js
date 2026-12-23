@@ -83,6 +83,7 @@ export class Under {
     this.shaft = new THREE.Mesh(shaftGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     for (const m of [this.seabed, this.hatch, this.shaft]) { m.frustumCulled = false; m.visible = false; scene.add(m); }
     this.stacks = [];
+    this.arm = UNDER.arm;       // main.js adds the air tank upgrade
     this.reset();
   }
 
@@ -134,7 +135,7 @@ export class Under {
 
   // A swipe up. True: it is the one that lets go at the opening. False: too early, a normal jump.
   up(d) {
-    if (this.state !== 'under' || d < this.at - UNDER.arm * this.v) return false;
+    if (this.state !== 'under' || d < this.at - this.arm * this.v) return false;
     this.armed = true;
     return true;
   }

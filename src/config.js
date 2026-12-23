@@ -18,7 +18,8 @@ export const BOARD_GHOSTS = true;
 
 export const LANES = [-2.2, 0, 2.2];
 
-export const SKINS = ['Engineer', 'Racer', 'Astronaut', 'Explorer'];
+// The bots to choose from. Prices and abilities: bots.js.
+export const SKINS = ['Engineer', 'Racer', 'Astronaut', 'Explorer', 'Diver', 'Skipper', 'Watchman'];
 
 // Speed never stops rising: an easing curve toward start + rise, plus a slow
 // linear term on top.  speed(d) = start + rise * (1 - e^(-d / ease)) + linear * d

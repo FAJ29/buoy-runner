@@ -171,7 +171,7 @@
   <div id="hud" class="hidden">
     <div class="hud-top">
       <div class="stat"><span class="label">Score</span><span id="score">0</span><span id="mult" class="mult hidden">×2</span><span id="lifeBadge" class="lifebadge hidden" title="Life ring: one free crash">🛟</span></div>
-      <div class="stat small"><span class="label">Coins</span><i class="coin" aria-hidden="true"></i><span id="coins">0</span></div>
+      <div class="stat small"><span class="label">Coins</span><i class="coin" aria-hidden="true"></i><span id="coins">0</span><span id="botCoins" class="botcoins hidden"></span></div>
       <div class="stat small"><span class="label">Distance</span><span id="dist">0 m</span></div>
       <div id="targetStat" class="stat target hidden"><span class="label">Beat</span><span id="target">0</span></div>
       <button id="muteBtn" class="icon hudbtn" aria-label="Mute">🔊</button>
@@ -200,7 +200,8 @@
         <strong>Challenge!</strong> <span id="challengeText"></span>
         <button id="challengeCancel" class="link">No thanks</button>
       </div>
-      <div id="skins" class="skins" aria-label="Choose a skin"></div>
+      <div id="skins" class="skins" aria-label="Choose a bot"></div>
+      <p id="botSkill" class="botskill"></p>
       <p id="menuMsg" class="menumsg"></p>
       <div id="diffs" hidden></div>
       <button id="playBtn" class="primary play">Play</button>

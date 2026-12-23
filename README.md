@@ -39,13 +39,27 @@ Screenshots are from v24, taken in a headless browser (software rendering), so t
 | Slide | ↓ or S | Swipe down |
 | Pause | P or Esc | Pause button |
 
-Pick a skin and press Play. There is one game for everyone: it starts gentle (about 11 m/s) and never stops
+Pick a bot and press Play. There is one game for everyone: it starts gentle (about 11 m/s) and never stops
 getting faster (about 20 m/s at 1000 m, 34 at 4000 m). Tutorial is a separate slow run with hints.
 
 ### Scoring and coins
 
-Coins you grab are saved in a coin bank. Spend them on the Racer, Astronaut and Explorer skins, or in the Shop on beacon colours, trails and
-power-up upgrades (five levels for each power-up: each level makes it last 15% longer, and the magnet also reaches further).
+Coins you grab are saved in a coin bank. Spend them on new bots, or in the Shop on beacon colours, trails and
+upgrades (five levels for each power-up: each level makes it last 15% longer, and the magnet also reaches further; three levels for the jet ski hull: each takes one more container in a ride).
+
+**Bots.** Each of the seven has one small ability (`src/bots.js`):
+
+| Bot | Price | Ability |
+|---|---|---|
+| Engineer | free | +10 coins for each obstacle you smash |
+| Racer | 1500 | +10 coins for each close call |
+| Astronaut | 4000 | +15 coins for each rope swing and jet ski ramp |
+| Explorer | 8000 | +25 coins at every 500 m mark |
+| Diver | 15000 | Coins under the sea and in the kraken pay double |
+| Skipper | 20000 | Coins in rain and snow pay double |
+| Watchman | 30000 | Coins after dark pay double |
+
+An ability only pays coins into the bank. It never changes the score, the speed, the course or a crash, so the leaderboard and challenges are fair whichever bot you run. Upgrades do count on the leaderboard: everyone earns them by running. `node tools/economy-test.mjs` checks that every bot gets the same score from the same run, and that old saves keep their coins and purchases.
 
 The **flow multiplier** goes up one step for each close call, smashed obstacle, power-up and every 10th coin of a streak, up to ×5. It drops back to ×1 after 7 seconds with none of these.
 
@@ -90,7 +104,7 @@ the checks keep scores humanly possible rather than cheat-proof.
 ### Look and feel
 
 - No work is left for the middle of a run: every obstacle is built, every shader is compiled and everything is drawn once off screen (at load, at every Play and when the app returns from the background), and scenery that is not near the bot is neither updated nor drawn. The "Show frame rate" setting also prints the worst frame of the last 3 seconds and the count of late frames (over 25 ms) in the run.
-- The Buoy Bot is a smooth nun buoy (src/botmodel.js): a round can body with soft rims and a domed top, a wide glowing visor, round arms and soft boots. It is built in code; the Blender file only lends its materials. All four skins (Engineer, Racer, Astronaut, Explorer) are rebuilt to fit.
+- The Buoy Bot is a smooth nun buoy (src/botmodel.js): a round can body with soft rims and a domed top, a wide glowing visor, round arms and soft boots. It is built in code; the Blender file only lends its materials. The outfits of Engineer, Racer, Astronaut and Explorer are in the same file; Diver, Skipper and Watchman are in `src/botgear.js`.
 - Living things have smooth bodies: the dolphins, the whale, the gulls, the jellyfish, the sea serpent, the kraken (head and arms), the surfer and the penguins are built from rounded shapes and swept tubes. Islands, palms, rocks and icebergs are rounded too, and machines are built like real steel: tubular rig legs and braces, a lattice derrick, curved hulls, filled sails, rounded container edges and tapered turbine blades.
 - The menus are dark navy panels with one orange button for the main action (Play) and the Bricolage Grotesque font (bundled, works offline). The main menu shows the wordmark over the live sea, coin and best chips, the skins, a Play pill and four tiles (Shop, Ranks, Trophies, Settings). In a run the HUD is plain text on the scene, without boxes.
 - Inside the kraken (from the second dive, about 4,770 m): near the end of the dive the kraken stops attacking and comes down the jetty, eating it, until you run into its mouth. For 560 m you run a bone bridge through its stomach past the wrecks of what it swallowed: a wind turbine tower lying across the bridge (jump), a torn floating-solar raft hanging across it (slide), bent oil-rig legs (dodge), the back half of a ship over two lanes (take the free lane), and acid. Treasure coins lie in the free lanes. When it spits you out you get 120 coins (trophy "Swallowed whole").

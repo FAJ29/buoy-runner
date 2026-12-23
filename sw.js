@@ -37,7 +37,7 @@ const PRECACHE = [
   './src/water.js',
   './src/atmosphere.js',
   './src/scenery.js',
-  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/under.js', './src/botmodel.js',
+  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/under.js', './src/botmodel.js', './src/bots.js', './src/botgear.js',
   './src/board.js',
   './src/ghost.js', './src/ghosttrace.js',
   './src/season.js', './src/winter.js',
@@ -57,6 +57,9 @@ const PRECACHE = [
   './assets/thumbs/skin_racer.png',
   './assets/thumbs/skin_astronaut.png',
   './assets/thumbs/skin_explorer.png',
+  './assets/thumbs/skin_diver.png',
+  './assets/thumbs/skin_skipper.png',
+  './assets/thumbs/skin_watchman.png',
 ];
 
 // Written by tools/stamp.mjs: the SHA-256 (first 16 hex digits) of each file in this version.

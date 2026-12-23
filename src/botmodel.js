@@ -4,6 +4,7 @@
 // colours, the beacon colour from the shop and the glowing visor work as before.
 // Model space: feet on y = 0, face toward +Z, about 1.4 m to the top of the body.
 import * as THREE from 'three';
+import { outfits } from './botgear.js';
 
 // Body outlines, [radius, height] from the bottom up. The body is round, a little deeper than wide.
 export const BOT_SHAPES = {
@@ -84,10 +85,10 @@ export function buildBot(orig, shape = 'egg') {
   const root = new THREE.Group();
   root.name = 'BuoyBot';
   // origin: where the parent group sits in model space. pivot: this part's own pivot (else the parent's).
-  const mesh = (name, geo, parent = root, origin = null, pivot = null) => {
+  const mesh = (name, geo, parent = root, origin = null, pivot = null, material = null) => {
     const o = origin || new THREE.Vector3(), c = pivot || o;
     geo.translate(-c.x, -c.y, -c.z);
-    const m = new THREE.Mesh(geo, mat(name));
+    const m = new THREE.Mesh(geo, material || mat(name));
     m.name = name;
     m.position.subVectors(c, o);
     parent.add(m);
@@ -133,7 +134,7 @@ export function buildBot(orig, shape = 'egg') {
   const hatR = R(hatY) + 0.03;
   const skin = (name, parts) => {
     const g = group('Skin_' + name, V(0, 0, 0));
-    for (const [pn, geo] of parts) mesh(pn, geo, g);
+    for (const [pn, geo, material] of parts) mesh(pn, geo, g, null, null, material);
     g.visible = false;
     return g;
   };
@@ -186,5 +187,7 @@ export function buildBot(orig, shape = 'egg') {
     ['ShadesArm_L', tubeGeo([surf(0.88, shadeY + 0.11, 0.045), surf(1.25, shadeY + 0.11, 0.03), surf(1.6, shadeY + 0.1, 0.02)], [0.016, 0.016, 0.014], 6, 8)],
     ['ShadesArm_R', tubeGeo([surf(-0.88, shadeY + 0.11, 0.045), surf(-1.25, shadeY + 0.11, 0.03), surf(-1.6, shadeY + 0.1, 0.02)], [0.016, 0.016, 0.014], 6, 8)],
   ]);
+  const more = outfits({ lathe, merge, ball, tubeGeo, capsule, rbox, dome, R, top, hatY, hatR, surfZ, DEPTH });
+  for (const name in more) skin(name, more[name]);
   return root;
 }
