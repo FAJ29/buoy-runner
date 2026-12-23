@@ -109,6 +109,23 @@ const cases = {
     await atMenu(page, 'v902');
     return s;
   },
+  // The player taps while the page still talks to the old worker ("the menu is up", 3 s after it opened).
+  // That wakes the old worker again, and the switch waited for it to fall asleep.
+  async 'old worker is busy at the tap'(page) {
+    const s = await site(release(OLD, 901));
+    await install(page, s, 'v901');
+    s.dir = release(NEW, 902);
+    await check(page); await offered(page);
+    await page.evaluate(() => {
+      const w = navigator.serviceWorker.controller, end = performance.now() + 1500;
+      document.getElementById('updateBtn').addEventListener('click', function talk() { w.postMessage('version'); if (performance.now() < end) setTimeout(talk, 4); });
+    });
+    const t = Date.now();
+    await tapUpdate(page);
+    await atMenu(page, 'v902');
+    console.log(`      switched and at the menu after ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    return s;
+  },
   // A slow phone: the old worker answers for the page, and the new one takes over before the scripts load.
   async 'new version takes over mid-load'(page) {
     const s = await site(release(OLD, 901, (patch) => {

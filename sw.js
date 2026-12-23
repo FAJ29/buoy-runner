@@ -67,7 +67,7 @@ const PRECACHE = [
 // Used only when `version` is VERSION, so an unstamped copy installs without the check.
 // stamp:start
 const STAMP = { version: 'buoy-runner-v71', files: {
-  './index.html': '1ab3668fb5ac043e',
+  './index.html': '48985ba2de21d5e0',
   './styles.css': '2dcffb91171425b6',
   './manifest.webmanifest': '55a83d9ab1bd3a55',
   './src/main.js': '8e951d2f9693d1f2',
@@ -85,7 +85,7 @@ const STAMP = { version: 'buoy-runner-v71', files: {
   './src/meta.js': 'a0f8155ff04d1ee4',
   './src/weather.js': '99f3ca11df509da4',
   './src/pwa.js': 'ad58b8328f72149b',
-  './src/update.js': 'b0c87270982388a1',
+  './src/update.js': 'a6858164f8d34260',
   './src/post.js': '3b6139393f1a3eca',
   './src/pace.js': '6c4207919c6c769b',
   './src/water.js': '5e9e1ecd156f9178',
@@ -168,6 +168,16 @@ self.addEventListener('install', (event) => event.waitUntil(install()));
 // Old copies are deleted later, by booted(), when this version has proved that it starts.
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
+// The browser switches when the old worker is idle. A message to the old worker just after the tap wakes it
+// again, and the first request is then forgotten for up to 30 s. So ask again until the switch has begun.
+async function takeOver() {
+  for (let i = 0; i < 40; i++) {
+    self.skipWaiting();
+    await wait(500);
+    if (self.registration.waiting === null) return;
+  }
+}
+
 // ---------- going back ----------
 const GOOD = './__good', BACK = './__back';       // notes kept inside a version's own cache
 let serving = null;                               // promise of the cache name to serve from
@@ -205,7 +215,7 @@ async function complete() {
 self.addEventListener('message', (event) => {
   const type = event.data?.type || event.data;
   const answer = (value) => event.ports[0]?.postMessage(value);
-  if (type === 'skipWaiting') self.skipWaiting();
+  if (type === 'skipWaiting') event.waitUntil(takeOver());
   if (type === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
   const job = { ready: complete, previous, goBack, booted: () => booted(event.data.version) }[type];
   if (job) event.waitUntil(job().then(answer, () => answer(null)));

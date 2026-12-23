@@ -89,7 +89,10 @@
       function reload() { location.reload(); }
       // A new version took over while this page was still loading: its files could come from both. Start over.
       var sw = navigator.serviceWorker;
-      if (sw && sw.controller) sw.addEventListener('controllerchange', function () { if (!over) reload(); });
+      if (sw && sw.controller) sw.addEventListener('controllerchange', function () {
+        var w = sw.controller, go = function () { if (!over && w.state === 'activated') reload(); };
+        if (w) { w.addEventListener('statechange', go); go(); }
+      });
       function repair() {
         var jobs = [];
         try {
