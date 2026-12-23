@@ -22,6 +22,12 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.63.0
           npx playwright install --with-deps chromium
+      # Feature branches are not stamped; a release on main must be.
+      - name: The release is stamped
+        if: github.ref == 'refs/heads/main'
+        run: node tools/stamp.mjs --check
+      - name: Updates are safe, broken ones too
+        run: node tools/update-test.mjs
       - name: Serve the game
         run: python3 -m http.server 8123 >/dev/null 2>&1 &
       - name: Test the frame-rate keeper

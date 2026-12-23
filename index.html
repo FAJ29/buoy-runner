@@ -34,7 +34,112 @@
   <link rel="apple-touch-startup-image" media="screen and (device-width: 834px) and (device-height: 1112px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1668x2224.png">
   <link rel="apple-touch-startup-image" media="screen and (device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-1536x2048.png">
   <link rel="preload" href="assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css">
+  <!-- Safety net. It stands before the stylesheet on purpose: the browser holds back every script after a
+       stylesheet that is still loading, and the page stays white meanwhile. If the game has not reached
+       its menu in time, or stops with an error, a card says so and offers Repair (drops the offline copy
+       and loads the game again) and, just after an update, the version before. Its look is inline, so it
+       needs no other file. Progress (localStorage) is not touched. It also notes how far each launch
+       came (Settings shows it), so a launch that fails leaves a trace. -->
+  <style>html { background: #06172b; }</style>
+  <script>
+    (function () {
+      var KEY = 'buoyRunner.boot', errs = [], late = false, card = null, over = false, styled = false, menu = null, t0 = Date.now();
+      function read() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+      function write(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* storage off */ } }
+      var log = read(), last = log.now;
+      if (last && last.step !== 'menu') log.failed = last;
+      log.now = { at: t0, step: 'page' };
+      write(log);
+      window.buoyBoot = {
+        log: log,
+        step: function (name, version) {
+          if (over) return;
+          if (name === 'styles') { styled = true; if (menu) { name = 'menu'; version = menu; } }
+          if (name === 'menu' && !styled) { menu = version; return; }     // a menu without its styles cannot be used
+          log.now.step = name; log.now.ms = Date.now() - t0;
+          if (version) log.now.version = version;
+          if (name === 'menu') {
+            over = true;
+            if (card) card.remove();
+            // A tap on "Update now" left the time of the tap: this is how long the new version took.
+            if (log.tapped) { log.update = { at: log.tapped, ms: Date.now() - log.tapped, version: version }; delete log.tapped; }
+          }
+          write(log);
+        },
+        tapped: function () { log.tapped = Date.now(); write(log); }
+      };
+      function ask(type) {      // a question to the service worker; null if it stays silent
+        return new Promise(function (resolve) {
+          var sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+          if (!sw) { resolve(null); return; }
+          var ch = new MessageChannel();
+          ch.port1.onmessage = function (e) { resolve(e.data); };
+          sw.postMessage({ type: type }, [ch.port2]);
+          setTimeout(function () { resolve(null); }, 4000);
+        });
+      }
+      function button(id, label, main, fn) {
+        var b = document.createElement('button');
+        b.id = id; b.textContent = label;
+        b.style.cssText = 'display:block;width:100%;margin:10px 0 0;padding:13px;border:0;border-radius:14px;font:700 16px system-ui,sans-serif;touch-action:manipulation;' +
+          (main ? 'background:#ff6a00;color:#06172b' : 'background:#24364a;color:#f3f9fb');
+        b.onclick = function () { b.disabled = true; b.textContent = 'One moment…'; fn(); };
+        card.appendChild(b);
+      }
+      function reload() { location.reload(); }
+      function repair() {
+        var jobs = [];
+        try {
+          if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+          if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('buoy-runner-') === 0; }).map(function (k) { return caches.delete(k); })); }));
+        } catch (e) { /* go on to the reload */ }
+        Promise.all(jobs).then(reload, reload);
+        setTimeout(reload, 4000);
+      }
+      function show() {
+        if (over) return;
+        if (!card) {
+          card = document.createElement('div');
+          card.id = 'rescue';
+          card.style.cssText = 'position:fixed;z-index:99;left:50%;top:50%;transform:translate(-50%,-50%);width:min(320px,86vw);box-sizing:border-box;padding:22px;border-radius:22px;background:#06172b;color:#f3f9fb;font:500 16px/1.4 system-ui,sans-serif;text-align:center';
+          card.appendChild(document.createElement('p')).style.margin = '0';
+          button('repairBtn', 'Repair', true, repair);
+          (document.body || document.documentElement).appendChild(card);
+          ask('previous').then(function (name) {
+            if (name) button('backBtn2', 'Go back to ' + name.replace('buoy-runner-', ''), false, function () { ask('goBack').then(reload); });
+          });
+        }
+        card.firstChild.textContent = errs.length ? 'The game did not start. ' + errs.join(' | ') : 'Still loading… If this stays, press Repair.';
+      }
+      function note(m) {
+        if (over || errs.length >= 3) return;
+        errs.push(String(m).slice(0, 160));
+        log.now.error = errs[0]; write(log);
+        if (late) show();
+      }
+      window.addEventListener('error', function (e) {
+        var el = e.target, src = el && (el.src || el.href);
+        note(e.message || (src ? 'Could not load ' + src.split('/').pop() : 'error'));
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) { note(e.reason && e.reason.message ? e.reason.message : e.reason); });
+      setTimeout(function () { late = true; if (errs.length) show(); }, 4000);
+      // The stylesheet is what keeps the page white. Not there after 6 s: stop waiting for it, show the
+      // card, and let the styles come in when they come.
+      setTimeout(function () {
+        var css = document.getElementById('css');
+        if (over || styled || !css) return;
+        var again = css.cloneNode();
+        css.remove();
+        again.href = 'styles.css?again';      // a new request, not a second wait on the stuck one
+        again.media = 'print';
+        again.onload = function () { again.media = 'all'; window.buoyBoot.step('styles'); };
+        document.head.appendChild(again);
+        show();
+      }, 6000);
+      setTimeout(show, 12000);
+    })();
+  </script>
+  <link id="css" rel="stylesheet" href="styles.css" onload="buoyBoot.step('styles')">
   <script type="importmap">
     {
       "imports": {
@@ -265,38 +370,6 @@
 
   <div id="updateBar" class="updatebar hidden"><span>A new version is ready.</span><button id="updateBtn" class="primary">Update now</button></div>
 
-  <!-- Safety net. If the game has not reached the menu after 12 s, or it stops with an error while
-       loading, say so on the loading card and offer Repair: it drops the offline copy and the service
-       worker and loads the game again from the network. Saved progress (localStorage) is not touched. -->
-  <script>
-    (function () {
-      var errs = [], late = false;
-      function note(m) { if (errs.length < 3) errs.push(String(m).slice(0, 160)); if (late && stuck()) show(); }
-      function stuck() { var l = document.getElementById('loading'); return l && l.classList.contains('show'); }
-      function show() {
-        var t = document.getElementById('loadText');
-        if (!t || document.getElementById('repairBtn')) { if (t && errs.length) t.firstChild.textContent = 'The game did not start. ' + errs.join(' | ') + ' '; return; }
-        t.textContent = (errs.length ? 'The game did not start. ' + errs.join(' | ') : 'Still loading… If this stays, press Repair.') + ' ';
-        var b = document.createElement('button');
-        b.id = 'repairBtn'; b.textContent = 'Repair'; b.style.cssText = 'display:block;margin:12px auto 0;touch-action:manipulation';
-        b.onclick = function () {
-          b.disabled = true; b.textContent = 'Repairing…';
-          var done = function () { location.reload(); };
-          var jobs = [];
-          try {
-            if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
-            if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('buoy-runner-') === 0; }).map(function (k) { return caches.delete(k); })); }));
-          } catch (e) { /* go on to the reload */ }
-          Promise.all(jobs).then(done, done);
-          setTimeout(done, 4000);
-        };
-        t.appendChild(b);
-      }
-      window.addEventListener('error', function (e) { note(e.message || (e.target && e.target.src ? 'Could not load ' + e.target.src.split('/').pop() : 'error')); }, true);
-      window.addEventListener('unhandledrejection', function (e) { note(e.reason && e.reason.message ? e.reason.message : e.reason); });
-      setTimeout(function () { late = true; if (stuck()) show(); }, 12000);
-    })();
-  </script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

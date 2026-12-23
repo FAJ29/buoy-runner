@@ -1,5 +1,15 @@
 // Buoy Runner service worker: precaches the game so it runs offline.
-// Bump VERSION whenever any precached file changes, or players keep the old copy.
+// For every release run `node tools/stamp.mjs vNN`: it sets VERSION here, APP_VERSION in src/config.js and
+// the fingerprints at the bottom. Without a new VERSION players keep the old copy.
+//
+// How an update stays safe:
+// - Install: every file is checked against its fingerprint. A mix of old and new files is thrown away
+//   and the phone keeps the version it has. The next check tries again.
+// - Switch: does almost nothing, so the first page load after it is not kept waiting.
+// - The version that was running stays on the phone until the new one has reached its menu. Until then
+//   the loading card can offer to go back to it.
+// - Fetch: always answers. A stuck cache falls through to the network, and a page that cannot be found
+//   at all becomes RESCUE below, never a white screen.
 const VERSION = 'buoy-runner-v69';
 
 const PRECACHE = [
@@ -20,6 +30,7 @@ const PRECACHE = [
   './src/meta.js',
   './src/weather.js',
   './src/pwa.js',
+  './src/update.js',
   './src/post.js',
   './src/pace.js',
   './src/water.js',
@@ -45,27 +56,141 @@ const PRECACHE = [
   './assets/thumbs/skin_explorer.png',
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(VERSION)
-      // Normal HTTP caching, so files the page has just loaded are not downloaded twice.
-      // cache: 'reload' skips the browser's HTTP cache. Without it, a file the browser fetched in
-      // the last 10 minutes (GitHub Pages caches for 600 s) could be stored here in its OLD version.
-      .then((cache) => cache.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' }))))
-      // Copies from v10 or older have no "Update now" button, so for them switch over straight away.
-      .then(() => caches.keys())
-      .then((keys) => {
-        const old = keys.some((k) => { const m = /^buoy-runner-v(\d+)$/.exec(k); return m && Number(m[1]) <= 10; });
-        if (old) return self.skipWaiting();
-      }),
-      // No skipWaiting here: the new version waits until the player taps "Update now"
-      // or the app is closed, so a run in progress is never swapped out from under them.
-  );
-});
+// Written by tools/stamp.mjs: the SHA-256 (first 16 hex digits) of each file in this version.
+// Used only when `version` is VERSION, so an unstamped copy installs without the check.
+// stamp:start
+const STAMP = { version: 'buoy-runner-v69', files: {
+  './index.html': '4dc2bf0d1a89293d',
+  './styles.css': '59317897858c8ae7',
+  './manifest.webmanifest': '55a83d9ab1bd3a55',
+  './src/main.js': 'bfff87217b54f897',
+  './src/audio.js': '8c44bfe60ce3893e',
+  './src/bend.js': 'f2592fca250cc2fe',
+  './src/fx.js': 'e3ce6286eecdd8a7',
+  './src/config.js': '5777f8c42995fbc8',
+  './src/geo.js': '217727ebe9f5dff4',
+  './src/input.js': '94794f2e802e35a8',
+  './src/player.js': '02a0fb09ea8e4b0f',
+  './src/spawner.js': '5ebb85849450f912',
+  './src/world.js': '51b8401b6377d746',
+  './src/meta.js': 'd102706667f65c4f',
+  './src/weather.js': '99de1690d0242389',
+  './src/pwa.js': 'ad58b8328f72149b',
+  './src/update.js': 'b0c87270982388a1',
+  './src/post.js': '3b6139393f1a3eca',
+  './src/pace.js': '6c4207919c6c769b',
+  './src/water.js': '5e9e1ecd156f9178',
+  './src/atmosphere.js': '12548b8328876911',
+  './src/scenery.js': 'c1b185f11b2b79d2',
+  './src/boss.js': '47e95367e11213df',
+  './src/taps.js': 'ed705343195aa326',
+  './src/ride.js': '58ca8b2bbcc56eb7',
+  './src/route.js': '4246f2f2e2d39dad',
+  './src/patterns.js': 'a05e57524d0b4453',
+  './src/under.js': '72e05fa4742116bf',
+  './src/botmodel.js': 'b71d5124d8734209',
+  './src/board.js': 'c76cdb631bfb2ec4',
+  './vendor/three.module.js': '104f561458997220',
+  './vendor/three.core.js': '613e370f76638fde',
+  './vendor/addons/loaders/GLTFLoader.js': '532ac726e120039a',
+  './vendor/addons/utils/BufferGeometryUtils.js': '7bda2a8ba836b2bc',
+  './vendor/addons/utils/SkeletonUtils.js': 'b1632a703206c3d8',
+  './assets/models/buoy_bot.glb': '0cbd0de5fae1b94a',
+  './assets/fonts/bricolage-grotesque.woff2': '9fee080fcc2d2e0e',
+  './assets/icons/icon-192.png': '371565dffb695e9a',
+  './assets/icons/icon-512.png': '903c58efe3def394',
+  './assets/icons/icon-maskable-512.png': 'd5db1b97136a78f2',
+  './assets/icons/apple-touch-icon.png': '3dde91c9cafad071',
+  './assets/icons/apple-touch-icon-180.png': '3dde91c9cafad071',
+  './assets/thumbs/skin_engineer.png': '0f99ff938f057e9e',
+  './assets/thumbs/skin_racer.png': '3508d88032c946b5',
+  './assets/thumbs/skin_astronaut.png': 'b53623dea149de41',
+  './assets/thumbs/skin_explorer.png': 'c14d7e54090b7d33',
+} };
+// stamp:end
 
+const num = (name) => Number(/^buoy-runner-v(\d+)$/.exec(name)?.[1] || 0);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// The promise's own result, or undefined if it takes longer than ms.
+const within = (promise, ms) => Promise.race([promise, wait(ms)]);
+
+// ---------- install ----------
+async function fingerprint(body) {
+  const d = await crypto.subtle.digest('SHA-256', body);
+  return Array.from(new Uint8Array(d).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function fetchChecked(url) {
+  const want = STAMP.version === VERSION ? STAMP.files[url === './' ? './index.html' : url] : null;
+  // cache: 'reload' skips the browser's HTTP cache (GitHub Pages caches for 600 s). The second try adds
+  // a query, because a server in between can also still hold the old file.
+  for (const u of [url, `${url}?${VERSION}`]) {
+    const res = await fetch(new Request(u, { cache: 'reload' }));
+    if (!res.ok) continue;
+    const body = await res.arrayBuffer();
+    if (want && await fingerprint(body) !== want) continue;
+    // 'no-cache': the browser asks this worker for the file on every load. With the server's own header
+    // it reuses files from its memory for 10 minutes, and "go back" would run the version it left.
+    return new Response(body, { headers: { 'Content-Type': res.headers.get('Content-Type') || '', 'Cache-Control': 'no-cache' } });
+  }
+  throw new Error(`${url} does not belong to ${VERSION}`);
+}
+async function install() {
+  try {
+    const cache = await caches.open(VERSION);
+    await Promise.all(PRECACHE.map(async (url) => cache.put(url, await fetchChecked(url))));
+  } catch (err) {
+    await caches.delete(VERSION);
+    throw err;
+  }
+}
+// No skipWaiting here: the new version waits until the player taps "Update now" or the app is closed,
+// so a run in progress is never swapped out from under them.
+self.addEventListener('install', (event) => event.waitUntil(install()));
+
+// Old copies are deleted later, by booted(), when this version has proved that it starts.
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+
+// ---------- going back ----------
+const GOOD = './__good', BACK = './__back';       // notes kept inside a version's own cache
+let serving = null;                               // promise of the cache name to serve from
+async function whichCache() {
+  const note = await (await caches.open(VERSION)).match(BACK);
+  const name = note && await note.text();
+  return name && await caches.has(name) ? name : VERSION;
+}
+// The newest older version that reached its menu; copies from before v68 have no note, so then the newest.
+async function previous() {
+  const old = (await caches.keys()).filter((k) => num(k) && num(k) < num(VERSION)).sort((a, b) => num(b) - num(a));
+  for (const k of old) if (await (await caches.open(k)).match(GOOD)) return k;
+  return old[0] || null;
+}
+async function goBack() {
+  const name = await previous();
+  if (!name) return null;
+  await (await caches.open(VERSION)).put(BACK, new Response(name));
+  serving = Promise.resolve(name);
+  return name;
+}
+async function booted(version) {
+  if (`buoy-runner-${version}` !== VERSION) return;     // the older version is running: keep everything
+  await (await caches.open(VERSION)).put(GOOD, new Response('1'));
+  for (const k of await caches.keys()) if (num(k) && num(k) < num(VERSION)) await caches.delete(k);
+}
+async function complete() {
+  const cache = await caches.open(VERSION);
+  const hits = await Promise.all(PRECACHE.map((u) => cache.match(u)));
+  return hits.every(Boolean);
+}
+
+// ---------- messages from the page ----------
+// Plain strings are what pages up to v66 send. Newer pages send { type } and a port for the answer.
 self.addEventListener('message', (event) => {
-  if (event.data === 'skipWaiting') self.skipWaiting();
-  if (event.data === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
+  const type = event.data?.type || event.data;
+  const answer = (value) => event.ports[0]?.postMessage(value);
+  if (type === 'skipWaiting') self.skipWaiting();
+  if (type === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
+  const job = { ready: complete, previous, goBack, booted: () => booted(event.data.version) }[type];
+  if (job) event.waitUntil(job().then(answer, () => answer(null)));
 });
 
 // The Daily Run is gone (v42). A background check left over from older copies clears its badge.
@@ -73,33 +198,56 @@ self.addEventListener('periodicsync', (event) => {
   if (event.tag === 'daily-badge' && self.navigator.clearAppBadge) event.waitUntil(self.navigator.clearAppBadge().catch(() => {}));
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('buoy-runner-') && k !== VERSION)
-        .map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
-  );
-});
+// ---------- fetch: cache first, and always an answer ----------
+const CACHE_WAIT = 5000, PAGE_WAIT = 10000;
+const OWN = new Set(PRECACHE.map((u) => new URL(u, self.location.href).pathname));
 
-// Cache first; anything not precached is fetched and kept for next time.
+async function fromCache(req) {
+  serving = serving || whichCache();
+  const cache = await caches.open(await serving);
+  return cache.match(req, { ignoreSearch: true });
+}
+async function respond(req) {
+  const page = req.mode === 'navigate';
+  const hit = await within(fromCache(req).catch(() => null), CACHE_WAIT);
+  if (hit) return hit;
+  try {
+    const res = await (page ? within(fetch(req), PAGE_WAIT) : fetch(req));
+    if (!res) throw new Error('timeout');
+    // A game file is stored only by install, which checks it. Storing it here could mix two versions.
+    if (res.ok && res.type === 'basic' && !OWN.has(new URL(req.url).pathname)) {
+      const copy = res.clone();
+      caches.open(VERSION).then((c) => c.put(req, copy)).catch(() => { /* storage full */ });
+    }
+    return res;
+  } catch (err) {
+    if (!page) throw err;
+    return await within(fromCache('./index.html').catch(() => null), CACHE_WAIT)
+      || new Response(RESCUE, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  }
+}
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  event.respondWith((async () => {
-    const cache = await caches.open(VERSION);
-    const hit = await cache.match(req, { ignoreSearch: true });
-    if (hit) return hit;
-    try {
-      const res = await fetch(req);
-      if (res.ok && res.type === 'basic') cache.put(req, res.clone());
-      return res;
-    } catch (err) {
-      if (req.mode === 'navigate') {
-        const page = await cache.match('./index.html');
-        if (page) return page;
-      }
-      throw err;
-    }
-  })());
+  event.respondWith(respond(req));
 });
+
+const RESCUE = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Buoy Runner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:14px;padding:24px;box-sizing:border-box;
+background:#06172b;color:#f3f9fb;font:500 17px/1.4 system-ui,sans-serif;text-align:center}h1,p{margin:0}
+button{font:inherit;font-weight:700;padding:13px;border:0;border-radius:14px;background:#ff6a00;color:#06172b}
+button+button{background:#24364a;color:#f3f9fb}</style></head><body>
+<h1>Buoy Runner</h1><p>The game could not be opened. Your coins and scores are safe.</p>
+<button id="again">Try again</button><button id="repair">Repair (needs internet)</button>
+<script>
+again.onclick = function () { location.reload(); };
+repair.onclick = function () {
+  repair.disabled = true; repair.textContent = 'Repairing…';
+  var done = function () { location.reload(); };
+  setTimeout(done, 4000);
+  navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })
+    .then(function () { return caches.keys(); })
+    .then(function (ks) { return Promise.all(ks.map(function (k) { return k.indexOf('buoy-runner-') === 0 && caches.delete(k); })); }).then(done, done);
+};
+</script></body></html>`;
