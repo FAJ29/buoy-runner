@@ -28,3 +28,5 @@ jobs:
         run: node tools/pace-test.mjs
       - name: Run the perf test
         run: node tools/perf-test.mjs http://localhost:8123
+      - name: Every bot scores the same, old saves keep everything
+        run: node tools/economy-test.mjs http://localhost:8123

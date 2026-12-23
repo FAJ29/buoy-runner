@@ -1,5 +1,6 @@
 // Progress that lasts between runs: coin bank, shop, missions, Daily Run,
 // first-run hints and the save backup code. Everything lives in localStorage.
+import { BOTS } from './bots.js';
 
 const P = 'buoyRunner.';
 export const KEYS = {
@@ -37,26 +38,25 @@ export const bank = {
 };
 
 // ---------- shop ----------
-// Cosmetics only: the four body skins stay free.
+// Cosmetics only. The first colours and trails are one or two runs away; gold and rainbow are for showing off.
 export const SHOP = {
   beacon: [
     { id: 'red', name: 'Red', price: 0, color: '#ff2a1a' },
     { id: 'green', name: 'Green', price: 500, color: '#2bff6a' },
     { id: 'cyan', name: 'Cyan', price: 800, color: '#1ee8ff' },
     { id: 'purple', name: 'Purple', price: 1200, color: '#b04bff' },
-    { id: 'gold', name: 'Gold', price: 2500, color: '#ffd21a' },
+    { id: 'gold', name: 'Gold', price: 5000, color: '#ffd21a' },
   ],
   trail: [
     { id: 'none', name: 'None', price: 0, colors: [] },
     { id: 'bubbles', name: 'Bubbles', price: 1200, colors: ['#e8fbff', '#9fe3ff'] },
     { id: 'sparks', name: 'Sparks', price: 2000, colors: ['#ffb02e', '#ff6a00'] },
     { id: 'mint', name: 'Mint', price: 2000, colors: ['#7dffc8', '#2bd99a'] },
-    { id: 'rainbow', name: 'Rainbow', price: 6000, colors: ['#ff3b3b', '#ffa12b', '#ffe14d', '#3bdc6a', '#3ba7ff', '#9a5cff'] },
+    { id: 'rainbow', name: 'Rainbow', price: 12000, colors: ['#ff3b3b', '#ffa12b', '#ffe14d', '#3bdc6a', '#3ba7ff', '#9a5cff'] },
   ],
 };
-// Body skins: Engineer is free, the rest are unlocked with banked coins.
-// Prices assume about 120 to 150 coins a run with missions: the first skin takes 10 to 15 runs.
-export const SKIN_PRICE = { Engineer: 0, Racer: 1500, Astronaut: 4000, Explorer: 8000 };
+// Bots: Engineer is free, the rest are unlocked with banked coins (prices in bots.js).
+export const SKIN_PRICE = Object.fromEntries(Object.entries(BOTS).map(([name, b]) => [name, b.price]));
 export const skins = {
   owned: (name) => (SKIN_PRICE[name] || 0) === 0 || shop.owned().has('skin:' + name),
   buy(name) {
@@ -67,15 +67,19 @@ export const skins = {
   },
 };
 
-// Power-up upgrades: five levels each. A level adds 15% to how long the power-up lasts; the magnet
-// also reaches further.
-export const UPGRADE_PRICES = [600, 1200, 2500, 4000, 7000];
+// Upgrades. Power-ups have five levels: each adds 15% to how long the power-up lasts, and the magnet also
+// reaches further. The jet ski has three: each lets its hull take one more container in a ride.
+// The first two levels are cheap; the last ones are the long goal. Upgrades count on the leaderboard:
+// everyone earns them by running, and none of them forgives a crash.
 export const UPGRADE_KEYS = ['speed', 'shield', 'magnet', 'double'];
+const POWER_PRICES = [600, 1500, 4000, 9000, 18000];
+export const UPGRADES = { speed: POWER_PRICES, shield: POWER_PRICES, magnet: POWER_PRICES, double: POWER_PRICES, jet: [3000, 8000, 16000] };
 export const upgrades = {
   all() { const u = read(KEYS.upgrades, {}); return u && typeof u === 'object' ? u : {}; },
-  level(k) { return Math.max(0, Math.min(UPGRADE_PRICES.length, Math.floor(Number(this.all()[k]) || 0))); },
-  price(k) { return UPGRADE_PRICES[this.level(k)] ?? null; },
+  level(k) { return Math.max(0, Math.min(UPGRADES[k].length, Math.floor(Number(this.all()[k]) || 0))); },
+  price(k) { return UPGRADES[k][this.level(k)] ?? null; },
   durMult(k) { return 1 + 0.15 * this.level(k); },
+  jetHull() { return this.level('jet'); },
   magnetBonus() { return 0.8 * this.level('magnet'); },
   // Returns 'bought' | 'poor' | 'max'.
   buy(k) {
@@ -141,7 +145,7 @@ function makeMission(level, avoid) {
   const t = MISSION_TYPES[type];
   const lv = level + ((Math.random() * 2) | 0);
   const target = t.base + t.step * lv;
-  return { type, target, progress: 0, reward: 40 + 15 * lv };
+  return { type, target, progress: 0, reward: 100 + 40 * lv };
 }
 
 export const missions = {
@@ -266,7 +270,8 @@ export const TROPHIES = [
   { id: 'daily3', icon: '📅', name: 'Regular', text: 'Play on 3 different days', reward: 100, test: (s) => s.dailyDays >= 3 },
   { id: 'runs50', icon: '🎽', name: 'Commuter', text: 'Play 50 runs', reward: 100, test: (s) => s.runs >= 50 },
   { id: 'km50', icon: '🌊', name: 'Ocean crosser', text: 'Run 50 km in total', reward: 300, test: (s) => s.dist >= 50000 },
-  { id: 'skins', icon: '👕', name: 'Full wardrobe', text: 'Own all four skins', reward: 150, test: () => Object.keys(SKIN_PRICE).every((k) => skins.owned(k)) },
+  { id: 'skins', icon: '👕', name: 'Full wardrobe', text: 'Own the first four bots', reward: 150, test: () => ['Racer', 'Astronaut', 'Explorer'].every((k) => skins.owned(k)) },
+  { id: 'crew', icon: '⛑', name: 'All hands', text: 'Own every bot', reward: 2000, test: () => Object.keys(SKIN_PRICE).every((k) => skins.owned(k)) },
 ];
 export const trophies = {
   got() { const t = read(KEYS.trophies, {}); return t && typeof t === 'object' && !Array.isArray(t) ? t : {}; },
