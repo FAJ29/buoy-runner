@@ -168,16 +168,6 @@ self.addEventListener('install', (event) => event.waitUntil(install()));
 // Old copies are deleted later, by booted(), when this version has proved that it starts.
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
-// The browser switches when the old worker is idle. A message to the old worker just after the tap wakes it
-// again, and the first request is then forgotten for up to 30 s. So ask again until the switch has begun.
-async function takeOver() {
-  for (let i = 0; i < 40; i++) {
-    self.skipWaiting();
-    await wait(500);
-    if (self.registration.waiting === null) return;
-  }
-}
-
 // ---------- going back ----------
 const GOOD = './__good', BACK = './__back';       // notes kept inside a version's own cache
 let serving = null;                               // promise of the cache name to serve from
@@ -210,12 +200,17 @@ async function complete() {
   return hits.every(Boolean);
 }
 
+// Chrome asks for the page's icon within about 0.1 s of the tap on "Update now". If that request arrives just
+// as the browser stops the old worker, the old worker starts again, the switch stalls, and a reload in that
+// state can stay blank. So let it pass first. `node tools/update-test.mjs --stress 200` counts the stalls.
+const SWITCH_PAUSE = 1000;
+
 // ---------- messages from the page ----------
 // Plain strings are what pages up to v66 send. Newer pages send { type } and a port for the answer.
 self.addEventListener('message', (event) => {
   const type = event.data?.type || event.data;
   const answer = (value) => event.ports[0]?.postMessage(value);
-  if (type === 'skipWaiting') event.waitUntil(takeOver());
+  if (type === 'skipWaiting') event.waitUntil(wait(SWITCH_PAUSE).then(() => self.skipWaiting()));
   if (type === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
   const job = { ready: complete, previous, goBack, booted: () => booted(event.data.version) }[type];
   if (job) event.waitUntil(job().then(answer, () => answer(null)));
