@@ -100,6 +100,7 @@
         <button id="trophyBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20h6"/></svg>Trophies<small id="trophyInfo"></small></button>
         <button id="settingsBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
       </nav>
+      <button id="seasonBtn" class="season hidden"><span id="seasonName"></span><span id="seasonCount"></span><small id="seasonNext"></small></button>
       <ul id="menuMissions" class="missions" aria-label="Missions"></ul>
       <p class="links">
         <button id="tutorialBtn" class="link">Tutorial</button>
@@ -169,6 +170,8 @@
         <label class="check"><input id="set_reduce" type="checkbox"> Reduce motion (no camera swoops, gentler track bends)</label>
         <label class="check"><input id="set_vibrate" type="checkbox"> Vibration and taps</label>
         <label class="check"><input id="set_fps" type="checkbox"> Show frame rate (fps) during a run</label>
+        <label class="check"><input id="set_season" type="checkbox"> Seasonal looks and missions</label>
+        <label id="scarfRow" class="check hidden"><input id="set_scarf" type="checkbox"> Wear the striped scarf</label>
         <label id="loudRow" class="check hidden"><input id="set_loud" type="checkbox"> Play sound even when the silent switch is on</label>
         <p id="badgeNote" class="note"></p>
       </div>
@@ -218,6 +221,15 @@
       <p id="runNote" class="note"></p>
       <dl id="statList" class="results wide"></dl>
       <div class="buttons"><button id="trophyBack" class="primary">Done</button></div>
+    </div>
+  </div>
+
+  <div id="season" class="screen">
+    <div class="panel">
+      <h1 id="seasonTitle"></h1>
+      <p id="seasonInfo" class="help"></p>
+      <ul id="seasonList" class="missions"></ul>
+      <div class="buttons"><button id="seasonBack" class="primary">Done</button></div>
     </div>
   </div>
 

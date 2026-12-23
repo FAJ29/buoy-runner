@@ -123,6 +123,11 @@ button.play { width: 100%; font-size: 24px; font-weight: 800; font-stretch: 75%;
 .missions .mreward { font-weight: 700; color: var(--sun); font-variant-numeric: tabular-nums; }
 .missions .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .missions .fill { height: 100%; background: var(--lagoon); }
+.season { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; text-align: left; border-radius: var(--r-s); padding: 8px 11px; font-size: 13.5px; background: rgba(159, 214, 245, 0.16); }
+.season small { grid-column: 1 / -1; font-size: 12.5px; font-weight: 500; color: var(--mist); }
+#seasonCount { color: var(--sun); font-variant-numeric: tabular-nums; }
+#seasonInfo { margin: 0 0 12px; }
+#seasonList li.got { background: rgba(255, 210, 63, 0.14); }
 .challenge { padding: 10px 12px; border-radius: var(--r-m); background: rgba(255, 210, 63, 0.14); border: 1px solid rgba(255, 210, 63, 0.5); font-size: 14px; }
 
 /* ---------- in a run ---------- */
@@ -297,7 +302,7 @@ textarea#saveCode { width: 100%; font: 12px ui-monospace, monospace; resize: ver
 #loadText { color: var(--mist); }
 
 /* Long panels scroll with a finger, and their Done button stays in view at the bottom. */
-#trophies .panel > .buttons:last-child, #shop .panel > .buttons:last-child, #board .panel > .buttons:last-child, #settings .panel > .buttons:last-child {
+#trophies .panel > .buttons:last-child, #shop .panel > .buttons:last-child, #board .panel > .buttons:last-child, #season .panel > .buttons:last-child, #settings .panel > .buttons:last-child {
   position: sticky; bottom: -22px; margin: 10px -22px -22px; padding: 12px 22px calc(14px + env(safe-area-inset-bottom) * 0.3);
   background: #0a1c33; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-l) var(--r-l);
 }

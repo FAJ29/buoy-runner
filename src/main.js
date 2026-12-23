@@ -24,6 +24,8 @@ import { dealRoute, routePieces } from './route.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { today } from './meta.js';
+import { SEASON, SeasonMissions, items } from './season.js';
+import { Lanterns, Scarf } from './winter.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -295,6 +297,19 @@ const boss = new Boss(scene, spawner, sparks, {
   gone() { $('bossBar').classList.add('hidden'); },
 });
 let player = null;
+// The season (season.js): its lanterns, its missions and what was earned in it. All null outside a season.
+const winter = SEASON ? new SeasonMissions(SEASON, bank) : null;
+if (SEASON) weather.driftN = SEASON.flakes;
+let scarf = null;
+const lanterns = SEASON?.id === 'winter' ? new Lanterns(scene, {
+  blocked: (d) => rideAt(d) >= 0 || diveAt(d) >= 0 || gutAt(d) >= 0 || !!chargeAt(d),
+  lit(x, y, z) {
+    sparks.burst(x, y, z, 10, '#ffb347', { speed: 2.4, up: 3, size: 0.07, life: 0.5, grav: 6, spread: 0.2 });
+    audio.flow(Math.min(4, lanterns.count % 5));
+    popup(`Lantern ${lanterns.count}`);
+    buzz(10);
+  },
+}) : null;
 
 // ---------- game state ----------
 const g = {
@@ -337,7 +352,7 @@ function quietZone(d) {
   return d > m - 2 && d < m + 2.2 * speedAt(diff(), m) + 6;
 }
 
-const SCREENS = ['loading', 'welcome', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board'];
+const SCREENS = ['loading', 'welcome', 'menu', 'pause', 'over', 'credits', 'settings', 'shop', 'install', 'trophies', 'board', 'season'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   $('hud').classList.toggle('hidden', !['intro', 'playing', 'paused', 'dying', 'revive'].includes(g.state));
@@ -389,7 +404,9 @@ function newRun() {
   g.zone = 'sea';
   weather.set(null, true);
   g.weather = null;
-  g.todStart = TOD_FIXED ?? 0;
+  g.todStart = TOD_FIXED ?? (g.mode === 'tutorial' ? 0 : SEASON?.tod ?? 0);
+  lanterns?.reset();
+  g.balls = 0; g.lanternTip = false; g.markS = { lanterns: 0, snowballs: 0, snows: 0 };
   hud(true);
 }
 
@@ -443,7 +460,7 @@ function pause(on) {
   if (on && (g.state === 'playing' || g.state === 'intro')) {
     g.pausedFrom = g.state;
     setState('paused', 'pause');
-    missions.flush();                  // the app may be closed from here
+    missions.flush(); winter?.flush(); // the app may be closed from here
     settings.pace = pace.save(); saveSettings();
     if (applyPendingQuality()) warmAll();
     audio.setPaused(true);
@@ -709,12 +726,13 @@ function gameOver() {
   $('finalDiff').textContent = (g.mode === 'tutorial' ? 'Tutorial' : diff().label) + (g.mode === 'challenge' ? ' (Challenge)' : '');
   $('finalBank').textContent = banked;
   $('newBest').classList.toggle('hidden', !g.isBest);
+  winter?.flush();
   const lines = [];
   if (g.mode === 'challenge' && challenge) {
     const s = Math.floor(g.score);
     lines.push(s > challenge.score ? `Challenge beaten! ${s} vs ${challenge.score}` : `Challenge: ${challenge.score - s} short of ${challenge.score}`);
   }
-  for (const m of g.runMissions) lines.push(`✔ ${m.text} +${m.reward}`);
+  for (const m of g.runMissions) lines.push(`✔ ${m.text}` + (m.reward ? ` +${m.reward}` : ''));
   if (g.mode !== 'tutorial') {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
@@ -868,6 +886,7 @@ function refreshMenu() {
   $('menuBank').textContent = bank.get();
   refreshSkins();
   renderMissions($('menuMissions'));
+  refreshSeason();
   $('trophyInfo').textContent = `${Object.keys(trophies.got()).length} of ${TROPHIES.length}`;
   $('challengeBox').classList.toggle('hidden', !challenge);
   if (challenge) $('challengeText').textContent = `Beat ${challenge.score} on your friend's exact course.`;
@@ -885,6 +904,9 @@ function openSettings() {
   $('set_loud').checked = !!settings.loud;
   $('set_fps').checked = !!settings.showFps;
   $('loudRow').classList.toggle('hidden', !pwa.hasAudioMode());
+  $('set_season').checked = !settings.seasonOff;
+  $('scarfRow').classList.toggle('hidden', !items.has('scarf'));
+  $('set_scarf').checked = items.worn('scarf');
   $('saveMsg').textContent = '';
   showVersion();
   $('set_graphics').value = settings.graphics;
@@ -892,6 +914,8 @@ function openSettings() {
   setState('settings', 'settings');
 }
 function closeSettings() {
+  // The season's models are built at load. From the menu, load again; from a paused run, it waits for the next launch.
+  if (seasonChanged && settingsFrom !== 'paused') { location.reload(); return; }
   if (settingsFrom === 'paused') setState('paused', 'pause');
   else { setState('menu', 'menu'); refreshMenu(); }
 }
@@ -953,7 +977,7 @@ function onInput(action, src, px = -1, py = -1) {
     if (action === 'confirm' || action === 'pause') toMenu();
   } else if (g.state === 'settings') {
     if (action === 'pause') closeSettings();
-  } else if (g.state === 'shop' || g.state === 'install' || g.state === 'trophies' || g.state === 'board') {
+  } else if (g.state === 'season' || g.state === 'shop' || g.state === 'install' || g.state === 'trophies' || g.state === 'board') {
     if (action === 'pause' || action === 'confirm') toMenu();
   }
 }
@@ -1030,6 +1054,9 @@ $('shareBtn').onclick = shareRun;
 $('challengeCancel').onclick = () => { challenge = null; if (g.mode === 'challenge') g.mode = 'normal'; refreshMenu(); };
 $('set_vibrate').onchange = (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(30); };
 $('set_fps').onchange = (e) => { settings.showFps = e.target.checked; saveSettings(); $('fps').classList.toggle('hidden', !showFps()); graphicsNote(); };
+let seasonChanged = false;
+$('set_season').onchange = (e) => { settings.seasonOff = !e.target.checked; seasonChanged = !seasonChanged; saveSettings(); };
+$('set_scarf').onchange = (e) => { items.wear('scarf', e.target.checked); wearScarf(); };
 $('set_loud').onchange = (e) => { settings.loud = e.target.checked; saveSettings(); pwa.setAudioMode(settings.loud); };
 $('copySave').onclick = async () => {
   const code = exportSave();
@@ -1129,6 +1156,7 @@ const events = {
     particles.burst(o.cx, 0.8, o.z, 14, '#c99258', { speed: 5, up: 6 });
   },
   near(o, side) {
+    if (o.type === 'snowball') g.balls++;
     if (g.real - g.lastNear < 1.2) return;
     g.lastNear = g.real;
     g.nearMisses++;
@@ -1146,6 +1174,7 @@ const events = {
     watchSide(o.side, 1.0);
   },
   pass(o, dx) {
+    if (o.type === 'snowball') g.balls++;
     if (g.real - (g.passT || 0) < 0.15) return;
     g.passT = g.real;
     audio.pass(dx / 3, o.type === 'ship' || o.type === 'wreck' || o.type === 'crane' || o.type === 'tsunami');
@@ -1301,7 +1330,51 @@ function checkMissions(final) {
     g.runMissions.push(m);
     if (!final) { toast(`Mission done! +${m.reward} coins`, 1.8); audio.newBest(); }
   }
+  checkSeason(final);
 }
+
+// ---------- seasonal missions ----------
+function checkSeason(final) {
+  if (!winter || g.mode === 'tutorial') return;
+  const run = { lanterns: lanterns?.count || 0, snowballs: g.balls, snows: g.snows, dist: Math.floor(g.distance), night: Math.floor(g.nightDist) };
+  const m = g.markS, delta = { lanterns: run.lanterns - m.lanterns, snowballs: run.snowballs - m.snowballs, snows: run.snows - m.snows, days: final ? winter.day() : 0 };
+  m.lanterns = run.lanterns; m.snowballs = run.snowballs; m.snows = run.snows;
+  const done = winter.update(run, delta);
+  for (const d of done) {
+    g.runMissions.push({ text: `${SEASON.icon} ${d.text}`, reward: d.reward });
+    if (!final) { toast(`${SEASON.icon} ${SEASON.name}: +${d.reward} coins`, 2); audio.newBest(); }
+  }
+  if (done.item) {
+    wearScarf();
+    if (!final) toast(`${SEASON.icon} You earned the ${done.item.name.toLowerCase()}!`, 2.6);
+    g.runMissions.push({ text: `${SEASON.icon} Earned: ${done.item.name}`, reward: 0 });
+  }
+}
+function wearScarf() { if (scarf) scarf.root.visible = items.worn('scarf'); }
+function refreshSeason() {
+  $('seasonBtn').classList.toggle('hidden', !winter);
+  if (!winter) return;
+  const n = winter.next();
+  $('seasonName').textContent = `${SEASON.icon} ${SEASON.name}`;
+  $('seasonCount').textContent = `${winter.done()} of ${SEASON.missions.length}`;
+  $('seasonNext').textContent = n ? (n.progress > 0 ? `${n.text} (${n.progress}/${n.target}${n.unit || ''})` : n.text) : 'All done. See you next winter!';
+}
+$('seasonBtn').onclick = () => {
+  audio.click();
+  $('seasonTitle').textContent = SEASON.name;
+  $('seasonInfo').textContent = `Blue lanterns stand at the rail: run past in the lane beside one to light it. Finish any ${SEASON.item.at} missions to earn the ${SEASON.item.name.toLowerCase()} for your bot. You keep it after winter.`;
+  const el = $('seasonList');
+  el.innerHTML = '';
+  for (const m of winter.list()) {
+    const li = document.createElement('li');
+    if (m.got) li.className = 'got';
+    li.innerHTML = `<span class="mtext"></span><span class="mreward">${m.got ? '✔' : '+' + m.reward}</span>` + (m.got ? '' : `<div class="bar"><div class="fill" style="width:${(100 * m.progress / m.target).toFixed(0)}%"></div></div>`);
+    li.querySelector('.mtext').textContent = m.text + (m.got || !m.progress ? '' : ` (${m.scope === 'run' ? 'best ' : ''}${m.progress}/${m.target}${m.unit || ''})`);
+    el.appendChild(li);
+  }
+  setState('season', 'season');
+};
+$('seasonBack').onclick = toMenu;
 function renderMissions(el) {
   el.innerHTML = '';
   for (const m of missions.state().active) {
@@ -1502,7 +1575,7 @@ function rigFront() { return camera.aspect < 0.8 ? RIG_FRONT_TALL : RIG_FRONT_WI
 const RIG_OVER = { theta: 0.4, r: 5.2, h: 2.1, lookX: 1.9, lookY: 0.95, lookZ: 0, follow: 1, lookFollow: 1 };
 const RIG_CHASE = { theta: Math.PI, r: 5.8, h: 2.75, lookX: 0, lookY: 1.2, lookZ: -8, follow: 0.6, lookFollow: 0.7 };   // low, close behind the bot
 const RIG_OVER_TALL = { ...RIG_OVER, r: 7, h: 2.9, lookX: 0.3, lookY: -0.6 };
-const IDLE_STATES = new Set(['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board']);
+const IDLE_STATES = new Set(['menu', 'credits', 'settings', 'shop', 'install', 'trophies', 'board', 'season']);
 // Per-frame arguments for the modules' update(), filled in place each frame.
 const CTX = { spawner: {}, taps: {}, boss: {}, scenery: {} };
 const RIG_SWOOP = { theta: 0.5, r: 5.0, h: 1.8, lookX: 0, lookY: 0.95, lookZ: 0, follow: 1, lookFollow: 1 };
@@ -1702,6 +1775,15 @@ function update(rawDt) {
   nc.t = g.t; nc.night = atmosphere.night; nc.playing = g.state === 'playing';
   scenery.update(nc);
   if (scenery.zone !== g.zone) { g.zone = scenery.zone; if (g.state === 'playing' && ZONE_TEXT[g.zone]) toast(ZONE_TEXT[g.zone], 2.2); }
+  if (SEASON) weather.drift = (1 - Math.max(atmosphere.under, atmosphere.gut)) * (g.mode === 'tutorial' && g.state !== 'menu' ? 0 : 1);
+  if (lanterns) {
+    lanterns.update(g.distance, player, g.mode !== 'tutorial', g.state === 'playing', g.real);
+    if (!g.lanternTip && g.state === 'playing' && g.distance > 25 && g.mode !== 'tutorial') {
+      g.lanternTip = true;
+      if (winter.done() === 0) toast('Run beside a blue lantern to light it', 2.6);
+    }
+  }
+  scarf?.update(g.state === 'playing' ? g.speed : 0, g.real);
   weather.update(dt, g.state === 'playing' ? g.speed : 0, g.real);
   // One full day passes every DAY_LENGTH metres of a run.
   atmosphere.aurora += ((g.zone === 'ice' || g.zone === 'deep' ? 1 : 0.6) - atmosphere.aurora) * Math.min(1, rawDt * 0.5);
@@ -1835,7 +1917,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { lanterns, winter, items, SEASON, get scarf() { return scarf; }, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }
@@ -1847,6 +1929,8 @@ new GLTFLoader().load(
     // v55: the bot is built in code as a smooth nun buoy; the Blender file still lends its materials.
     const bot = buildBot(gltf.scene.getObjectByName('BuoyBot') || gltf.scene, 'nun');
     player = new Player(scene, bot, quality);
+    scarf = new Scarf(bot);
+    wearScarf();
     bendObject(scene);   // world, bot, effects and particles all follow the track bend
     warmAll();
     selectSkin(g.skin);
@@ -1961,7 +2045,7 @@ function offerUpdate(sw) {
   showUpdate();
 }
 function showUpdate() {
-  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies', 'board'].includes(g.state);
+  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies', 'board', 'season'].includes(g.state);
   $('updateBar').classList.toggle('hidden', !(waitingSW && calm));
 }
 $('updateBtn').onclick = () => {

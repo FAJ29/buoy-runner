@@ -2,6 +2,7 @@
 // colours) is blended from keyframes around the day, mixed with the weather, and pushed to the
 // lights, the fog, the sky shader and the water shader.
 import * as THREE from 'three';
+import { SEASON } from './season.js';
 
 const C = (hex) => new THREE.Color(hex);
 const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
@@ -9,6 +10,8 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
 // tod runs 0..1 and wraps: 0 midday, 0.42 sunset, 0.6 to 0.85 night, 0.9 dawn.
 const DAY = { zen: C(0x2f7fd6), hor: C(0xa8dcf5), sun: C(0xfff3dd), sunI: 2.4, hemiSky: C(0xe8f6ff), hemiGnd: C(0x3a7f99), hemiI: 2.2,
   dir: V(-5, 12, 4), deep: C(0x0e5a86), shallow: C(0x2fa3c9), cloudLit: C(0xffffff), cloudShade: C(0xb4cbe0), stars: 0, night: 0, disc: 1 };
+// The season repaints the day, and the sunset and dusk below.
+if (SEASON) for (const k in SEASON.sky) { if (k === 'dir') DAY.dir.set(...SEASON.sky.dir).normalize(); else DAY[k].setHex(SEASON.sky[k]); }
 const KEYS = [
   { t: 0, ...DAY },
   { t: 0.3, ...DAY },
@@ -25,6 +28,7 @@ const KEYS = [
   { t: 0.97, ...DAY, dir: V(3, 8, -4) },
   { t: 1, ...DAY },
 ];
+if (SEASON) for (const [t, set] of [[0.42, SEASON.sunset], [0.5, SEASON.dusk]]) for (const k in set) KEYS.find((q) => q.t === t)[k].setHex(set[k]);
 const COLORS = ['zen', 'hor', 'sun', 'hemiSky', 'hemiGnd', 'deep', 'shallow', 'cloudLit', 'cloudShade'];
 const SCALARS = ['sunI', 'hemiI', 'stars', 'night', 'disc'];
 

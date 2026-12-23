@@ -68,9 +68,12 @@ export class Weather {
       });
       this.rain.geometry.attributes.position.needsUpdate = true;
     }
-    this.snow.visible = as > 0.02;
+    // drift: a few flakes in the open air all season (main.js sets it). Looks only: no fog, no snowballs.
+    const drift = as > 0.25 ? 0 : (this.drift || 0) * (1 - ar), few = drift > 0;
+    this.snow.visible = as > 0.02 || drift > 0.02;
     if (this.snow.visible) {
-      this.snow.material.opacity = 0.95 * as;
+      this.snow.geometry.setDrawRange(0, few ? this.driftN : SNOW_N);
+      this.snow.material.opacity = few ? 0.8 * drift : 0.95 * as;
       const pos = this.snow.geometry.attributes.position.array;
       const fall = 2.4 * dt, rush = (3 + speed * 0.35) * dt;
       this.flakes.forEach((p, i) => {

@@ -22,7 +22,8 @@ const page = await ctx.newPage();
 const warnings = [];
 page.on('pageerror', (e) => fail('page error: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'warning' && m.text().includes('[buoy]')) warnings.push(m.text()); });
-await page.goto(BASE + '/?debug&nosw&tod=0&seed=12345&diff=medium');
+// SEASON=winter tests the seasonal game, SEASON=none the plain one. Unset: whatever season it is today.
+await page.goto(BASE + '/?debug&nosw&tod=0&seed=12345&diff=medium' + (process.env.SEASON ? '&season=' + process.env.SEASON : ''));
 await page.waitForFunction(() => window.__buoy && window.__buoy.player && window.__buoy.g.state === 'menu', null, { timeout: 180000 });
 
 // 1. The run: counts after Play, checked every 6th step.
