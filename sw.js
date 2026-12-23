@@ -255,7 +255,10 @@ self.addEventListener('periodicsync', (event) => {
 });
 
 // ---------- fetch: cache first, and always an answer ----------
-const CACHE_WAIT = 5000, PAGE_WAIT = 10000;
+// After one lookup that did not answer, the next ones get less time: the game's files load in several layers,
+// and each layer would wait the full time again.
+const CACHE_WAIT = 5000, STUCK_WAIT = 1000, PAGE_WAIT = 10000;
+let stuck = false;
 const OWN = new Set(PRECACHE.map((u) => new URL(u, self.location.href).pathname));
 
 async function fromCache(req) {
@@ -264,7 +267,9 @@ async function fromCache(req) {
 }
 async function respond(req) {
   const page = req.mode === 'navigate';
-  const hit = await within(fromCache(req).catch(() => null), CACHE_WAIT);
+  const lookup = fromCache(req).then((r) => r || null, () => null);
+  const hit = await within(lookup, stuck ? STUCK_WAIT : CACHE_WAIT);
+  stuck = hit === undefined;
   if (hit) return hit;
   try {
     const res = await (page ? within(fetch(req), PAGE_WAIT) : fetch(req));
@@ -276,9 +281,11 @@ async function respond(req) {
     }
     return res;
   } catch (err) {
+    // No network: the slow copy is all there is. Keep waiting for the same lookup, a new one would start over.
+    const late = await within(lookup.then((r) => r || (page ? fromCache('./index.html') : null)).catch(() => null), CACHE_WAIT);
+    if (late) return late;
     if (!page) throw err;
-    return await within(fromCache('./index.html').catch(() => null), CACHE_WAIT)
-      || new Response(RESCUE, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    return new Response(RESCUE, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   }
 }
 self.addEventListener('fetch', (event) => {

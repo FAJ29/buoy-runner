@@ -217,6 +217,19 @@ const cases = {
     assert(await page.evaluate(() => performance.now()) > 4000, 'the lookups did not hang');
     return s;
   },
+  // Storage that wakes up slowly, and no network: the first lookup takes 6 s and the others 1.5 s, each longer than
+  // the worker waits for it. The slow copy must still open.
+  async 'offline copy is slow and no network'(page) {
+    const s = await site(release(NEW, 902, (patch) => patch('sw.js', (t) => t +
+      "\nself.addEventListener('message', (e) => { if (e.data !== 'slow') return; const open = CacheStorage.prototype.open; let ms = 6000;" +
+      " CacheStorage.prototype.open = async function (n) { const t = ms; ms = 1500; await wait(t); return open.call(this, n); }; self.fetch = async () => { throw new TypeError('no network'); }; });\n")));
+    await install(page, s, 'v902');
+    await page.evaluate(() => navigator.serviceWorker.controller.postMessage('slow'));
+    await page.waitForTimeout(300);
+    await page.reload({ waitUntil: 'commit', timeout: 60000 });
+    await atMenu(page, 'v902');
+    return s;
+  },
   async 'offline copy gone and no network'(page) {
     const s = await site(release(NEW, 902));
     await install(page, s, 'v902');
