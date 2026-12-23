@@ -190,32 +190,52 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 220);
-// iOS Home Screen apps with a see-through status bar report a window height that is short by
-// the status bar, which left a blank band at the bottom. There, size the canvas from the screen.
+// The page (styles.css) decides how big the picture is; the canvas fills it and is measured, never guessed
+// from the screen: an iPhone does not draw below the end of the page, so a taller picture was cut off.
 function viewSize() {
-  let w = window.innerWidth, h = window.innerHeight;
-  if (navigator.standalone === true && window.screen) {
-    const landscape = w > h;
-    const sw = landscape ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    const sh = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
-    if (sh > h && sh - h < 80) { w = sw; h = sh; }
-  }
-  canvas.style.height = h + 'px';
-  canvas.style.width = w + 'px';
-  return [w, h];
+  return [canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight];
 }
+// Some iPhones keep the page one status bar short of the bottom for good. The home bar is then in that
+// strip, not over the page, so the buttons need no room for it (--short, see styles.css).
+const insetProbe = document.createElement('div');
+insetProbe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none';
+document.body.appendChild(insetProbe);
+function fitInsets(w, h) {
+  let short = 0;
+  if (navigator.standalone === true && h > w) {
+    const gap = Math.max(screen.width, screen.height) - h, top = insetProbe.offsetHeight;
+    if (top > 0 && Math.abs(gap - top) <= 2) short = gap;
+  }
+  document.documentElement.style.setProperty('--short', short + 'px');
+  $('stripNote').classList.toggle('hidden', !short);      // Settings says how to get rid of the strip
+}
+const PORTRAIT_FOV = 78, NARROW = 0.44;
+let sized = '';
 function resize() {
   const [w, h] = viewSize();
+  sized = `${w}x${h}@${window.devicePixelRatio}`;
+  fitInsets(w, h);
   applyQuality();
   camera.aspect = w / h;
-  camera.userData.baseFov = camera.aspect < 0.8 ? 78 : 60;  // keep all lanes in view in portrait
+  // Keep all lanes in view: wider upward in portrait, and more so in a strip narrower than any phone (split screen).
+  camera.userData.baseFov = camera.aspect >= 0.8 ? 60 : camera.aspect >= NARROW ? PORTRAIT_FOV
+    : Math.min(100, 2 * THREE.MathUtils.RAD2DEG * Math.atan(Math.tan(PORTRAIT_FOV / 2 * THREE.MathUtils.DEG2RAD) * NARROW / camera.aspect));
   camera.updateProjectionMatrix();
 }
 // Resizing frees and rebuilds every picture buffer (tens of MB), so a burst of resize events (Safari's
-// toolbar sliding in and out) is handled once, after it settles.
+// toolbar sliding in and out) is handled once, after it settles, and only if the size really changed.
+// The observer also catches changes that come without a resize event (an iPhone app growing after launch).
 let resizeT = 0;
-window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(resize, 200); });
-window.addEventListener('orientationchange', () => setTimeout(resize, 300));
+function resizeSoon() {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => {
+    const [w, h] = viewSize();
+    if (sized !== `${w}x${h}@${window.devicePixelRatio}`) resize(); else fitInsets(w, h);
+  }, 200);
+}
+window.addEventListener('resize', resizeSoon);
+window.addEventListener('orientationchange', resizeSoon);
+if (window.ResizeObserver) new ResizeObserver(resizeSoon).observe(canvas);
 const audio = new GameAudio(settings);
 const particles = new Particles(scene);
 const trail = new Particles(scene, 48, { glow: 1.7 });

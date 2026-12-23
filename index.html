@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-version="v73">
+<html lang="en" data-version="v74">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -7,7 +7,9 @@
   <meta name="description" content="Run the floating walkway: dodge, jump, slide and grab coins.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- No status-bar-style tag: iOS 26 and 27 answer "black-translucent" with a dead strip at the bottom and a blur
+       at the top. Without it the page starts below the island and reaches the bottom edge. iOS reads this only
+       when the icon is added. -->
   <meta name="apple-mobile-web-app-title" content="Buoy Runner">
   <title>Buoy Runner</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -292,6 +294,15 @@
         <label id="scarfRow" class="check hidden"><input id="set_scarf" type="checkbox"> Wear the striped scarf</label>
         <label id="loudRow" class="check hidden"><input id="set_loud" type="checkbox"> Play sound even when the silent switch is on</label>
         <p id="badgeNote" class="note"></p>
+      </div>
+      <div id="stripNote" class="world hidden">
+        <p>There is an empty strip at the bottom of this iPhone because of how the old icon was made. To use the whole screen:</p>
+        <ol class="steps">
+          <li>Tap <strong>Copy save code</strong> below and paste it into Notes.</li>
+          <li>Open the game in Safari and add it to the Home Screen again.</li>
+          <li>Open the new icon, paste the code in Settings and tap <strong>Load code</strong>.</li>
+          <li>Check your coins, then delete the old icon.</li>
+        </ol>
       </div>
       <h2>Save backup</h2>
       <p class="help">Copy this code to move your coins and unlocks to another device, or to restore them if the browser clears its storage.</p>

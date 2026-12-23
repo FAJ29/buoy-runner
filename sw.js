@@ -12,7 +12,7 @@
 //   worker. Until then the loading card can offer to go back to it.
 // - Fetch: always answers. A stuck cache falls through to the network, and a page that cannot be found
 //   at all becomes RESCUE below, never a white screen.
-const VERSION = 'buoy-runner-v73';
+const VERSION = 'buoy-runner-v74';
 
 const PRECACHE = [
   './',
@@ -68,17 +68,17 @@ const PRECACHE = [
 // Written by tools/stamp.mjs: the SHA-256 (first 16 hex digits) of each file in this version.
 // Used only when `version` is VERSION, so an unstamped copy installs without the check.
 // stamp:start
-const STAMP = { version: 'buoy-runner-v73', files: {
-  './index.html': '1646494582dd8ad4',
-  './styles.css': '2dcffb91171425b6',
+const STAMP = { version: 'buoy-runner-v74', files: {
+  './index.html': '3df7b697289275e3',
+  './styles.css': 'fd551f746afd9974',
   './manifest.webmanifest': '55a83d9ab1bd3a55',
-  './src/main.js': 'f04d0c7b44eaf960',
+  './src/main.js': 'ac3e3c4037cba6e1',
   './src/match.js': 'e18861912ddf42a1',
   './src/audio.js': 'df6d4d3f2a22b22f',
   './src/music.js': '08039f39f7fc984f',
   './src/bend.js': 'f2592fca250cc2fe',
   './src/fx.js': 'e3ce6286eecdd8a7',
-  './src/config.js': '7b652c058daef72d',
+  './src/config.js': '0539514770ea045f',
   './src/geo.js': '217727ebe9f5dff4',
   './src/input.js': '94794f2e802e35a8',
   './src/player.js': 'b538bf6e1facd81b',
