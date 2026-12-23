@@ -77,3 +77,23 @@ export async function top(kind, key) {
   if (key === 'medium') key = await mainBoard();
   return rpc('br_top', { p_kind: kind, p_key: key, p_device: device(), p_limit: 50 });
 }
+
+// ---------- ghosts (docs/ghosts.sql) ----------
+// The recording of the run that holds a player's place on the board. Until the database has these functions
+// every call fails quietly: the board then simply has no Race buttons.
+export async function saveGhost(score, seed, course, data) {
+  if (!enabled() || !data) return false;
+  try { return await rpc('br_ghost_save', { p_device: device(), p_board: await mainBoard(), p_score: Math.floor(score), p_seed: seed, p_course: course, p_data: data }) === true; }
+  catch { return false; }
+}
+// Resolves to a Set of 'name|score' for the places on the board that can be raced on this course.
+export async function ghosts(course) {
+  try { return new Set((await rpc('br_ghost_list', { p_board: await mainBoard(), p_course: course })).map((r) => r.name + '|' + r.score)); }
+  catch { return new Set(); }
+}
+// Resolves to { seed, data } or throws.
+export async function ghost(name, score) {
+  const r = await rpc('br_ghost_get', { p_board: await mainBoard(), p_name: name, p_score: score });
+  if (!r || !r.data) throw new Error('no ghost');
+  return r;
+}

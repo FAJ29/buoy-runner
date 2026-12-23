@@ -4,6 +4,10 @@
 // Shown in Settings. Keep in step with VERSION in sw.js.
 export const APP_VERSION = 'v69';
 
+// Fingerprint of the course a seed builds. A ghost only runs on the course it was recorded on. When a change
+// moves obstacles, tools/ghost-test.mjs fails and prints the new value to put here.
+export const COURSE = '6059b7';
+
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
 export const BOARD = { url: 'https://dsekecpydagxxrqteseg.supabase.co', key: 'sb_publishable_qhoodKPbvCHnV1hf6nUQpQ_OYiVQY7T' };

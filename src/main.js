@@ -1,7 +1,7 @@
 // Buoy Runner: game state, main loop, camera, sound hooks and HUD.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, PHYS, speedAt, APP_VERSION } from './config.js';
+import { SKINS, STAGES, POWERS, SCORE, STORE, DIFFICULTY, TUTORIAL, MILESTONE_EVERY, PHYS, speedAt, APP_VERSION, COURSE } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
 import { Spawner, stageAt } from './spawner.js';
@@ -25,6 +25,8 @@ import { dealRoute, routePieces, doorsAt } from './route.js';
 import { Under, UNDER, tripLength } from './under.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
+import { Ghost } from './ghost.js';
+import { Recorder, decode } from './ghosttrace.js';
 import { today } from './meta.js';
 
 const $ = (id) => document.getElementById(id);
@@ -32,15 +34,29 @@ const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
 
 // A challenge link (?seed=&diff=&score=) replays a friend's exact course with their score to beat.
+// Newer links add the friend's name (&by=) and a recording of the run (#g=), which races you as a ghost.
 let challenge = null;
 {
+  const rec = /[#&]g=([A-Za-z0-9_-]+)/.exec(location.hash);
   const seed = Number(params.get('seed')) >>> 0, score = Math.floor(Number(params.get('score')) || 0);
   if (seed) challenge = { seed, diff: 'medium', score };      // links from before v38 named a difficulty; there is one now
-  if (params.has('seed')) {
-    params.delete('seed'); params.delete('diff'); params.delete('score');
-    const q = params.toString();
-    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+  if (challenge) {
+    const by = (params.get('by') || '').trim();
+    challenge.name = by && !board.nameProblem(by) ? by : '';
+    // The link ends in one spare letter: some chat apps leave a final - or _ out of a link.
+    if (rec) loadTrace(challenge, rec[1].slice(0, -1));
   }
+  if (params.has('seed')) {
+    for (const k of ['seed', 'diff', 'score', 'by']) params.delete(k);
+    const q = params.toString();
+    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + (rec ? '' : location.hash));
+  }
+}
+// Puts the recording on the challenge if it can be read and was made on this version's course.
+function loadTrace(c, text) {
+  const tr = decode(text);
+  if (tr && tr.course === COURSE) c.trace = tr;
+  else c.noGhost = tr ? 'The ghost was recorded on another version of the game, so it cannot run here.' : 'The ghost in this link is damaged.';
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DAY_LENGTH = 2000;   // every run starts at midday; sunset comes at about 840 m, night at 1200 m
@@ -307,6 +323,9 @@ const boss = new Boss(scene, spawner, sparks, {
   gone() { $('bossBar').classList.add('hidden'); },
 });
 let player = null;
+let ghost = null;                      // the friend's recorded run, made with the player at load
+const recorder = new Recorder();       // records this run, for a challenge link or the leaderboard
+const friend = () => challenge?.name || 'Your friend';
 
 // ---------- game state ----------
 const g = {
@@ -386,6 +405,9 @@ function newRun() {
   trip.reset(); g.camG = 0; g.doorSaid = false; g.unders = 0; g.roofs = 0;
   $('airBar').classList.add('hidden');
   setRivals();
+  recorder.reset();
+  ghost?.reset();
+  if (g.mode === 'challenge') ghost?.start();
   particles.clear();
   trail.clear();
   sparks.clear();
@@ -428,6 +450,7 @@ function startRun(mode = g.mode) {
   pace.startRun();
   Object.assign(lag, { count: 0, worst: 0, at: 0, zone: '' });
   watch.bad = 0;
+  ghost?.set(g.mode === 'challenge' ? challenge.trace || null : null, challenge?.name || 'Friend');      // before warmAll, which sends the name sign to the graphics chip
   warmAll();          // behind the Play press: everything the run can show is ready before the first step
   newRun();
   g.introT = 0;
@@ -733,6 +756,18 @@ function underEvents(dt) {
   }
 }
 
+// The friend's ghost: move it, and say so when the lead changes.
+function ghostEvents(dt) {
+  const said = ghost ? ghost.update(dt, g.distance, g.t) : '';
+  if (!said) return;
+  toast(said === 'outran' ? `👻 You ran further than ${friend()}!` : said === 'passed' ? `👻 You passed ${friend()}!` : `👻 ${friend()} is ahead!`, 1.8);
+  if (said === 'behind') audio.lane(); else audio.newBest();
+}
+function ghostGap() {
+  const m = Math.round(ghost.d - g.distance);
+  return m > 0 ? `${m} m ahead` : m < 0 ? `${-m} m behind` : 'level';
+}
+
 // The bot reacts to the world: it watches creatures and warnings, leans into the wind, surfs the wave.
 const _lookV = new THREE.Vector3();
 function watchObj(obj, secs) { g.lookObj = obj; g.lookUntil = g.real + secs; }
@@ -765,6 +800,10 @@ function gameOver() {
   const lines = [];
   if (g.mode === 'challenge' && challenge) {
     const s = Math.floor(g.score);
+    if (ghost?.on) {
+      const far = Math.floor(ghost.trace.total), you = Math.floor(g.distance);
+      lines.push(you > far ? `👻 You ran ${you - far} m further than ${friend()}` : `👻 ${friend()} ran ${far - you} m further than you`);
+    }
     lines.push(s > challenge.score ? `Challenge beaten! ${s} vs ${challenge.score}` : `Challenge: ${challenge.score - s} short of ${challenge.score}`);
   }
   for (const m of g.runMissions) lines.push(`✔ ${m.text} +${m.reward}`);
@@ -809,6 +848,8 @@ for (const [k, p] of Object.entries(POWERS)) {
 function showTarget() {
   const on = g.mode === 'challenge' && !!challenge;
   $('targetStat').classList.toggle('hidden', !on);
+  $('ghostStat').classList.toggle('hidden', !(on && ghost?.on));
+  if (on) $('ghostName').textContent = '👻 ' + friend();
 }
 let hudTick = 0;
 const setWidth = (el, key, v) => { if (hudCache[key] !== v) { hudCache[key] = v; el.style.width = v; } };
@@ -822,6 +863,7 @@ function hud(force) {
   setText('coins', String(g.coins));
   setText('dist', Math.floor(g.distance) + ' m');
   if (g.mode === 'challenge' && challenge) setText('target', g.score > challenge.score ? 'Beaten!' : String(challenge.score));
+  if (ghost?.on) setText('ghostGap', ghostGap());
   const m = mult();
   setHidden($('mult'), 'h:mult', m <= 1);
   if (m > 1) setText('mult', '×' + m);
@@ -925,8 +967,12 @@ function refreshMenu() {
   renderMissions($('menuMissions'));
   $('trophyInfo').textContent = `${Object.keys(trophies.got()).length} of ${TROPHIES.length}`;
   $('challengeBox').classList.toggle('hidden', !challenge);
-  if (challenge) $('challengeText').textContent = `Beat ${challenge.score} on your friend's exact course.`;
-  $('playBtn').textContent = challenge ? 'Play challenge' : 'Play';
+  if (challenge) {
+    const whose = challenge.own ? 'your own' : challenge.name ? challenge.name + "'s" : "your friend's";
+    $('challengeText').textContent = challenge.trace ? `Race ${whose} ghost on the same course. Score to beat: ${challenge.score}.`
+      : `Beat ${challenge.score} on ${whose} exact course.${challenge.noGhost ? ' ' + challenge.noGhost : ''}`;
+  }
+  $('playBtn').textContent = challenge ? (challenge.trace ? 'Race the ghost' : 'Play challenge') : 'Play';
   $('boardBtn').classList.toggle('hidden', !board.enabled());
 }
 
@@ -1485,6 +1531,7 @@ function postWorld() {
   }
   if (!board.enabled() || !g.ticket || g.mode === 'tutorial' || g.score < 1) return;
   const run = { score: g.score, distance: g.distance, coins: g.coins, secs: g.runSecs };
+  const seed = g.seed, trace = recorder.encode(COURSE, SKINS.indexOf(g.skin));
   const ticket = g.ticket, label = 'the world board';
   g.ticket = null;
   box.classList.remove('hidden');
@@ -1495,6 +1542,7 @@ function postWorld() {
       const id = await ticket;
       if (!id) throw new Error('offline');
       const r = await board.submit(id, run);
+      if (r.best === Math.floor(run.score)) board.saveGhost(run.score, seed, COURSE, trace);      // this run holds the place now
       fetchRivals();
       $('worldMsg').textContent = `🌍 World rank #${r.rank} on ${label}` + (r.best > Math.floor(run.score) ? ` (your best: ${r.best})` : '');
     } catch (e) {
@@ -1526,7 +1574,7 @@ async function loadBoard() {
   $('boardMe').textContent = '';
   $('boardMsg').textContent = 'Loading…';
   try {
-    const r = await board.top('all', 'medium');
+    const [r, racers] = await Promise.all([board.top('all', 'medium'), board.ghosts(COURSE)]);
     if (req !== boardReq) return;
     $('boardMsg').textContent = r.rows.length ? '' : 'No scores yet. Be the first!';
     for (const row of r.rows) {
@@ -1537,11 +1585,36 @@ async function loadBoard() {
       li.querySelector('.bname').textContent = row.name;
       li.querySelector('.bscore').textContent = row.score;
       li.querySelector('.bdist').textContent = row.distance + ' m';
+      if (racers.has(row.name + '|' + row.score)) {
+        const b = document.createElement('button');
+        b.className = 'race';
+        b.textContent = 'Race';
+        b.setAttribute('aria-label', `Race ${row.me ? 'your own' : row.name + "'s"} ghost`);
+        b.onclick = () => raceRow(row, b);
+        li.appendChild(b);
+      }
       list.appendChild(li);
     }
     if (r.me && r.me.rank > r.rows.length) $('boardMe').textContent = `You: #${r.me.rank} with ${r.me.score}`;
   } catch {
     if (req === boardReq) $('boardMsg').textContent = 'Leaderboard not reachable. Check your connection.';
+  }
+}
+// Race a run from the leaderboard: its course, its score to beat and its ghost.
+async function raceRow(row, btn) {
+  audio.click();
+  btn.disabled = true;
+  try {
+    const r = await board.ghost(row.name, row.score);
+    const c = { seed: Number(r.seed) >>> 0, diff: 'medium', score: row.score, name: row.me ? 'Your best' : row.name, own: row.me };
+    loadTrace(c, r.data);
+    if (!c.seed || !c.trace) throw new Error('bad ghost');
+    if (g.state !== 'board') return;                 // left the board while it loaded
+    challenge = c;
+    startRun('challenge');
+  } catch {
+    btn.disabled = false;
+    $('boardMsg').textContent = 'That ghost could not be loaded. Try again.';
   }
 }
 $('boardBtn').onclick = () => {
@@ -1560,7 +1633,10 @@ async function shareRun() {
   url.searchParams.set('seed', String(g.seed));
   url.searchParams.set('diff', g.runDiffKey || g.diffKey);
   url.searchParams.set('score', String(Math.floor(g.score)));
-  const text = `I scored ${Math.floor(g.score)} on Buoy Runner. Same course, can you beat it?`;
+  const me = board.getName(), trace = recorder.encode(COURSE, SKINS.indexOf(g.skin));
+  if (me) url.searchParams.set('by', me);
+  if (trace) url.hash = 'g=' + trace + 'x';
+  const text = `I scored ${Math.floor(g.score)} on Buoy Runner. ${trace ? 'Race my ghost' : 'Same course'}, can you beat it?`;
   try {
     if (navigator.share) { await navigator.share({ title: 'Buoy Runner challenge', text, url: url.href }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1684,6 +1760,8 @@ function update(rawDt) {
       g.camDip = 0.14;
       particles.burst(player.x, player.ground + 0.05, player.z, 6, '#d9c4a0', { speed: 2, up: 1.2, size: 0.1, life: 0.35, spread: 0.5, grav: 4 });
     }
+    if (g.mode !== 'tutorial') recorder.sample(dt, g.distance, player, RIDE.height * g.rideA);
+    ghostEvents(dt);
     const sc = CTX.spawner;      // reused every frame: no new object to collect
     sc.player = player; sc.dt = dt; sc.t = g.t; sc.speed = g.speed; sc.powers = g.powers; sc.magnetRadius = g.magnetRadius;
     spawner.update(sc, events);
@@ -1744,6 +1822,7 @@ function update(rawDt) {
     g.dyingT += rawDt;
     g.speed = Math.max(0, g.speed - 40 * dt);
     player.z -= g.speed * dt * 0.3;
+    ghost?.update(dt, g.distance, g.t);                                     // it runs on while you fall
     player.root.rotation.x = Math.min(1.2, player.root.rotation.x + dt * 5);  // knocked onto its back
     player.update(dt, 0, 'dead', g.powers, g.t);
     if (g.dyingT >= (settings.reduceMotion ? 0.6 : 1.0)) { if (canRevive()) offerRevive(); else gameOver(); }
@@ -1920,7 +1999,7 @@ function frame(now) {
 if (DEBUG) {
   window.__buoy = { trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
-    setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
+    setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; }, get ghost() { return ghost; }, recorder, shareRun };
 }
 
 // ---------- boot ----------
@@ -1929,6 +2008,7 @@ new GLTFLoader().load(
   (gltf) => {
     // v55: the bot is built in code as a smooth nun buoy; the Blender file still lends its materials.
     const bot = buildBot(gltf.scene.getObjectByName('BuoyBot') || gltf.scene, 'nun');
+    ghost = new Ghost(scene, bot.clone(), quality, (d) => RIDE.height * rideLift(d));
     player = new Player(scene, bot, quality);
     bendObject(scene);   // world, bot, effects and particles all follow the track bend
     warmAll();
