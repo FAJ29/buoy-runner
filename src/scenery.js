@@ -409,6 +409,7 @@ export class Scenery {
   // spray: a Particles pool for splashes. water: the sea, whose waves the floating pieces follow. onSplash(big): sound and shake hook.
   constructor(scene, spray, water, onSplash) {
     this.spray = spray;
+    this.side = () => 0;       // side(d, margin): side of the water a tow takes up there, set by main.js
     this.onSplash = onSplash;
     const inst = (geo, mat, n) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -532,7 +533,7 @@ export class Scenery {
 
   // mode 'cross': leaps right over the walkway at z. mode 'side': breaches alongside, ahead of the bot.
   breach(mode, z, speed) {
-    const side = Math.random() < 0.5 ? -1 : 1;
+    const side = -this.side(20 - z, 40) || (Math.random() < 0.5 ? -1 : 1);
     this.w = { mode, side, z: mode === 'cross' ? z : z - speed * 1.5 - 14, t: mode === 'cross' ? 0.2 : 0, dur: mode === 'cross' ? 1.9 : 2.8, in: false, out: false };
     this.whale.rotation.y = mode === 'cross' ? (side > 0 ? Math.PI : 0) : Math.PI / 2;
     this.whale.visible = true;
@@ -561,10 +562,11 @@ export class Scenery {
       let n = 0;
       for (let w = 0; w < WINDOW; w++) {
         if (this._pieces[w] !== p.piece) continue;
-        const k = first + w;
+        const k = first + w, tow = this.side((k + 0.5) * BEAT, BEAT);
         for (let j = 0; j < p.per; j++) {
           o.z = 0; o.rx = 0; o.ry = 0; o.rz = 0; o.s = 1;
           p.at(k, j, t, o);
+          if (tow && o.x * tow > 0) o.x += tow * 13;      // room for the barges beside the jetty
           this._v.set(o.x, o.y, -(k + 0.5) * BEAT + o.z);
           this._e.set(o.rx, o.ry, o.rz);
           p.mesh.setMatrixAt(n, this._m.compose(this._v, this._q.setFromEuler(this._e), this._s2.setScalar(o.s)));
@@ -604,7 +606,7 @@ export class Scenery {
     // Dolphins: now and then a pod leaps along beside the walkway for a few seconds.
     if (!this.pod) {
       if (c.playing && (this.podIn -= dt) <= 0) {
-        this.pod = { t: 0, side: Math.random() < 0.5 ? -1 : 1, z: playerZ - 6 };
+        this.pod = { t: 0, side: -this.side(distance, 200) || (Math.random() < 0.5 ? -1 : 1), z: playerZ - 6 };
         for (const d of this.dolphins) { d.g.visible = true; d.wet = true; }
       }
     } else {

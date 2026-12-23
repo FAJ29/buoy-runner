@@ -72,6 +72,7 @@ export const HIT = {
   stack: { hw: 0.95, y0: 0, y1: 2.35, hd: 6.1 },    // a 40-foot container with a roof to run on: from the deck, dodge
   log: { hw: 0.95, y0: 0, y1: 0.6, hd: 0.3 },       // wave ride: driftwood, jump
   buoy: { hw: 0.7, y0: 0, y1: 2.6, hd: 0.6 },       // wave ride: a mooring buoy that broke loose, dodge
+  link: { hw: 0.95, y0: -2, y1: 0.05, hd: 1.0 },    // the tow: open water between two barges, jump (its length is set in forkplan.js)
   wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
 };
 

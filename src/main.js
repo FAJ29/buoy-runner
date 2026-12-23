@@ -23,8 +23,11 @@ import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as r
 import { BOTS, BotPay } from './bots.js';
 import { Boss, bossAt } from './boss.js';
 import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow, GUT, gutAt, gutIn, gutUnder, gutStart, Gut, chargeAt } from './ride.js';
-import { dealRoute, routePieces, doorsAt } from './route.js';
-import { Under, UNDER, tripLength } from './under.js';
+import { dealRoute, routePieces, doorsAt, tripAt } from './route.js';
+import { Fork } from './fork.js';
+import { FORK } from './forkplan.js';
+import { Under } from './under.js';
+import { UNDER, tripLength } from './underplan.js';
 import { Taps } from './taps.js';
 import * as board from './board.js';
 import { Ghost } from './ghost.js';
@@ -253,14 +256,41 @@ const rideNow = () => (g.mode === 'tutorial' ? 0 : rideLift(g.distance));
 spawner.zone = (d) => (g.mode === 'tutorial' ? '' : zoneAt(d));
 spawner.lift = (d) => (g.mode === 'tutorial' ? 0 : RIDE.height * rideLift(d));
 spawner.lift.max = RIDE.height;
-// Under the jetty: a hole is a way down where no set piece stands over the whole trip.
+// The fork: the jetty, or a string of barges beside it with fewer lanes and more coins (fork.js).
+const TOW_HINTS = 3;          // the first few times the sign is also explained in words
+const fork = new Fork(scene, spawner, {
+  near(f) {
+    const n = Number(store.get('buoyRunner.tows', 0)) || 0;
+    if (n >= TOW_HINTS) return;
+    store.set('buoyRunner.tows', String(n + 1));
+    toast(`${f.side < 0 ? 'Left' : 'Right'} lane: the tow. Harder, more coins`, 2.2);
+  },
+  take() { popup('On the tow!'); audio.horn(); buzz([15, 25, 15]); addFlow(); },
+  pass() {},
+  end() {
+    g.tally.tows++;
+    g.coins += FORK.reward;
+    g.score += 300 * mult();
+    addFlow();
+    toast(`Tow crossed! +${FORK.reward} coins`, 2);
+    audio.newBest();
+  },
+});
+spawner.plain = (d) => !!fork.at(d, 40);
+spawner.towY = (d, t) => fork.height(d, t);
+world.opens = (d0, d1) => fork.opens(d0, d1);
+world.side = scenery.side = (d, margin) => fork.side(d, margin);
+// Where no fork can stand: a set piece or a trip under the jetty is there. The wind may blow; on the tow it does not reach the bot.
+const forkBusy = (d) => rideAt(d, 20) >= 0 || jetAt(d) >= 0 || jetAt(d + 10) >= 0 || jetAt(d - 10) >= 0 || bossAt(d, 25, 5) >= 0
+  || diveAt(d) >= 0 || diveAt(d + 30) >= 0 || gutAt(d) >= 0 || tripAt(d);
+// Under the jetty: a hole is a way down where no set piece and no fork stands over the whole trip.
 const trip = new Under(scene, spawner);
 const LESSON = 400;        // the tutorial's one way down (metres); holes over all three lanes, so everybody meets it
 spawner.doors = () => (g.mode === 'tutorial' ? [LESSON] : doorsAt());
 spawner.door = (d) => {
   if (g.mode === 'tutorial') return d >= LESSON && d < LESSON + 40;
   const end = d + tripLength(speedAt(diff(), d));
-  for (let x = d; x < end + 10; x += 10) if (rideAt(x) >= 0 || jetAt(x) >= 0 || bossAt(x, 20) >= 0 || diveAt(x) >= 0 || gutAt(x) >= 0) return false;
+  for (let x = d; x < end + 10; x += 10) if (rideAt(x) >= 0 || jetAt(x) >= 0 || bossAt(x, 20) >= 0 || diveAt(x) >= 0 || gutAt(x) >= 0 || fork.at(x)) return false;
   return true;
 };
 // Taps: zap orbs, knock the drone's crates back, swing over holes.
@@ -274,7 +304,7 @@ const taps = new Taps(scene, camera, sparks, {
     // Blue: the next solid obstacle in the bot's lane is knocked away.
     let best = null;
     for (const o of spawner.obstacles) {
-      if (!o.on || !o.live || o.flying || o.type === 'gap' || o.type === 'tsunami' || Math.abs(o.cx - player.x) > (o.hit?.hw ?? 1) + 0.3) continue;
+      if (!o.on || !o.live || o.flying || o.type === 'gap' || o.type === 'tsunami' || o.type === 'link' || Math.abs(o.cx - player.x) > (o.hit?.hw ?? 1) + 0.3) continue;
       const ahead = player.z - o.z;
       if (ahead > 2 && ahead < 60 && (!best || o.z > best.z)) best = o;
     }
@@ -378,6 +408,7 @@ const getBest = () => Math.max(Number(store.get(bestKey(), 0)) || 0, g.runDiffKe
 function quietZone(d) {
   if (g.mode !== 'tutorial' && bossAt(d, -15, 5) >= 0) return true;       // normal rows run on while the drone flies in
   if (g.mode !== 'tutorial' && rideAt(d, 14) >= 0) return true;      // the wave ride and the drone's stretch have their own obstacles
+  if (fork.quiet(d)) return true;
   const k = Math.round(d / MILESTONE_EVERY);
   if (k < 1 || k % 2) return false;      // the swoop comes every 1000 m; at 500, 1500 ... the whale leaps at the side and the run goes on
   const m = k * MILESTONE_EVERY;
@@ -404,7 +435,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, jetOff: -1, chain: 0, chainT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, chargeK: -1, chargeT: 0, crunchT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, jetOff: -1, chain: 0, chainT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, chargeK: -1, chargeT: 0, crunchT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0, tows: 0 } });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -417,6 +448,7 @@ function newRun() {
   for (const k in g.powers) g.powers[k] = 0;
   g.speed = diff().start;
   dealRoute(g.seed);
+  fork.deal(g.seed, forkBusy, g.mode !== 'tutorial');
   player.reset();
   world.reset(0);
   spawner.reset(diff(), quietZone, g.seed);
@@ -534,7 +566,7 @@ function endRevive(yes) {
   if (!yes || !bank.spend(revivePrice())) { gameOver(); return; }
   g.revives++;
   player.dead = false;
-  player.y = trip.state === 'under' ? UNDER.floor : 0; player.vy = 0; player.grounded = true; player.gravK = 1; player.rising = false;
+  player.y = trip.state === 'under' ? UNDER.floor : player.ground; player.vy = 0; player.grounded = true; player.gravK = 1; player.rising = false;
   player.root.rotation.x = 0;
   spawner.clearNear(player.z, 45);
   g.powers.shield = Math.max(g.powers.shield, 3);
@@ -569,6 +601,7 @@ function rideEvents() {
 // A shove waits for a gap in the obstacles, so it never throws the bot straight into one.
 function currents(dt) {
   if (trip.state) return;               // no wind under the jetty, and none on the roofs
+  if (fork.at(g.distance)) { g.curWarn = 0; g.curT = Math.max(g.curT, 1); return; }      // no shove at a fork: the lane is the player's choice there
   // On the walkway it is a cross wind. Under the sea, in the dive, the same push is a current.
   const under = g.diveK >= 0;
   const k = g.mode === 'tutorial' ? -1 : under ? 1000 + g.diveK : currentAt(g.distance);
@@ -846,7 +879,7 @@ function gameOver() {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
       storms: g.storms, snows: g.snows, bosses: g.bosses, diff: g.runDiffKey || g.diffKey,
-      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, guts: g.tally.guts, swings: g.tally.swings, zaps: g.tally.zaps, unders: g.unders, roofs: g.roofs };
+      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, guts: g.tally.guts, swings: g.tally.swings, zaps: g.tally.zaps, unders: g.unders, roofs: g.roofs, tows: g.tally.tows };
     runLog.add(run);
     const fresh = trophies.check(stats.record(run), run);
     for (const t of fresh) lines.push(`${t.icon} Trophy: ${t.name} +${t.reward}`);
@@ -1154,7 +1187,7 @@ $('trophyBtn').onclick = () => {
     ['Coins collected', s.coins], ['Most coins in a run', s.bestCoins], ['Best coin streak', s.bestStreak], ['Best flow', '×' + s.bestFlow],
     ['Close calls', s.near], ['Obstacles smashed', s.smashes], ['Power-ups', s.powers], ['Jumps', s.jumps], ['Slides', s.slides],
     ['Life ring saves', s.lifeSaves], ['Revives bought', s.revives], ['Wave rides', s.rides], ['Jet ski ramps', s.ramps], ['Krakens beaten', s.krakens], ['Kraken escapes', s.guts],
-    ['Rope swings', s.swings], ['Orbs zapped', s.zaps], ['Trips under the jetty', s.unders], ['Roof landings', s.roofs], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
+    ['Rope swings', s.swings], ['Orbs zapped', s.zaps], ['Trips under the jetty', s.unders], ['Roof landings', s.roofs], ['Tows crossed', s.tows], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
   const dl = $('statList');
   dl.innerHTML = '';
   for (const [k, v] of rows) {
@@ -1326,6 +1359,10 @@ const events = {
     g.heavyT = 1.2;
     buzz(30);
     spray.burst(o.side * 3.8, -0.2, o.z, 22, '#bfe6f7', { speed: 5, up: 9, size: 0.22, life: 0.9, spread: 2 });
+  },
+  cargo(o) {
+    audio.hiss((o.cx - player.x) / 3);
+    spray.burst(o.cx, 0.2, o.z + 1.5, 10, '#ffd36a', { speed: 4, up: 3, size: 0.09, life: 0.4, spread: 1, grav: 8 });
   },
   acid(o) {
     later(1, () => audio.hiss((o.cx - player.x) / 3));
@@ -1780,8 +1817,8 @@ function updateCamera(dt) {
 
   // The level the camera rides at: the wave's at once, the seabed's and a roof's on a short glide.
   g.camG = trip.state || Math.abs(g.camG - player.ground) > 0.5 ? g.camG + (player.ground - g.camG) * (1 - Math.exp(-dt * 8)) : player.ground;
-  const p = player.root.position;
-  camera.position.set(p.x * rig.follow + rig.r * Math.sin(rig.theta), rig.h + (p.y - g.camG) * 0.35 + g.camG * 0.9, p.z - rig.r * Math.cos(rig.theta));
+  const p = player.root.position, way = player.off * (1 + 1.1 / FORK.off);      // the middle of the way it is on: the jetty, or the two lanes of the tow
+  camera.position.set(way + (p.x - way) * rig.follow + rig.r * Math.sin(rig.theta), rig.h + (p.y - g.camG) * 0.35 + g.camG * 0.9, p.z - rig.r * Math.cos(rig.theta));
   // Impact shake: smooth (layered sine waves, not a random jump each frame), strongest right at the hit.
   const tr = settings.reduceMotion ? 0 : Math.min(1, g.shake * 1.6), tq = tr * tr, sr = g.real * 31;
   if (tq > 0) {
@@ -1790,10 +1827,10 @@ function updateCamera(dt) {
   }
   g.camDip = Math.max(0, g.camDip - dt * 0.9);
   camera.position.y -= Math.sin(Math.min(1, g.camDip / 0.14) * Math.PI) * 0.09;
-  camera.lookAt(p.x * rig.lookFollow + rig.lookX, rig.lookY + (p.y - g.camG) * 0.3 + g.camG * 0.8, p.z + rig.lookZ);
+  camera.lookAt(way + player.turn * 1.5 + (p.x - way) * rig.lookFollow + rig.lookX, rig.lookY + (p.y - g.camG) * 0.3 + g.camG * 0.8, p.z + rig.lookZ);
   // Bank into lane changes, and widen the view as the run gets faster.
-  const vx = dt > 0 ? (p.x - g.lastX) / dt : 0;
-  g.lastX = p.x;
+  const vx = dt > 0 ? (player.lx - g.lastX) / dt : 0;
+  g.lastX = player.lx;
   const chase = st === 'playing' && !g.swoop && !settings.reduceMotion;
   g.camRoll += ((chase ? clamp(vx * -0.006, -0.05, 0.05) : 0) - g.camRoll) * Math.min(1, dt * 8);
   camera.rotateZ(g.camRoll + (tq > 0 ? Math.sin(sr * 0.83 + 4) * tq * 0.045 : 0));
@@ -1846,6 +1883,7 @@ function update(rawDt) {
     if (atmosphere.night > 0.85) g.nightDist += step;
     player.z = -g.distance;
     player.ground = RIDE.height * g.rideA;
+    fork.update(g.distance, player, g.t);
     rideEvents();
     currents(dt);
     jetEvents(dt);
@@ -1861,7 +1899,7 @@ function update(rawDt) {
       g.camDip = 0.14;
       particles.burst(player.x, player.ground + 0.05, player.z, 6, '#d9c4a0', { speed: 2, up: 1.2, size: 0.1, life: 0.35, spread: 0.5, grav: 4 });
     }
-    if (g.mode !== 'tutorial') recorder.sample(dt, g.distance, player, RIDE.height * g.rideA);
+    if (g.mode !== 'tutorial') recorder.sample(dt, g.distance, player, fork.on ? player.ground : RIDE.height * g.rideA);
     ghostEvents(dt);
     const sc = CTX.spawner;      // reused every frame: no new object to collect
     sc.player = player; sc.dt = dt; sc.t = g.t; sc.speed = g.speed; sc.powers = g.powers; sc.magnetRadius = g.magnetRadius;
@@ -1900,14 +1938,14 @@ function update(rawDt) {
         const survey = botPay.event('mark');
         toast(survey ? `${g.nextMilestone} m! +${survey} coins` : `${g.nextMilestone} m!`, 1.4);
         audio.milestone();
-        if (g.diveA > 0 || g.gutA > 0 || trip.state) { /* no whale under the sea or inside the kraken */ }
+        if (g.diveA > 0 || g.gutA > 0 || trip.state || fork.on) { /* no whale under the sea or inside the kraken */ }
         else if (!settings.reduceMotion && g.nextMilestone % (2 * MILESTONE_EVERY) === 0 && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
         else { scenery.breach('side', player.z, g.speed); audio.whale(); watchObj(scenery.whale, 2.4); }
         g.nextMilestone += MILESTONE_EVERY;
       }
       if (g.swoopPending && !g.swoop && !trip.state) {
         if (g.real > g.swoopPending) { g.swoopPending = 0; scenery.breach('side', player.z, g.speed); audio.whale(); watchObj(scenery.whale, 2.4); }   // no safe moment for the swoop: the whale still shows up
-        else if (spawner.clearAhead(player.z, g.speed, 2)) {
+        else if (!fork.at(g.distance, 30) && spawner.clearAhead(player.z, g.speed, 2)) {
           g.swoop = { t: 0, dur: 1.9 }; g.swoopPending = 0; g.swoops++;
           scenery.breach('cross', player.z + 7, g.speed);      // the whale leaps over the walkway right behind the bot
           audio.whale();
@@ -1954,7 +1992,7 @@ function update(rawDt) {
   const bc = CTX.boss;
   bc.dt = dt; bc.player = player; bc.speed = g.speed; bc.distance = g.distance; bc.t = g.t; bc.playing = g.state === 'playing' && g.mode !== 'tutorial';
   boss.update(bc);
-  ride.update(trip.state ? 0 : player.ground / RIDE.height, player, rawDt);
+  ride.update(g.rideA > 0 && !trip.state ? player.ground / RIDE.height : 0, player, rawDt);
   jet.update(g.jetK >= 0 && (g.state === 'playing' || g.state === 'paused'), player, rawDt);
   if (boss.active) setWidth($('bossFill'), 'w:boss', (100 * (1 - boss.progress)).toFixed(0) + '%');
   sparks.update(dt);
@@ -2000,7 +2038,8 @@ function update(rawDt) {
   flowFx.update(dt, flowOn, g.flowDir || 1, g.gust, player.z, g.real);
   atmosphere.update(g.todStart + g.distance / DAY_LENGTH, weather, g.real);
   spawner.coinMat.emissiveIntensity = 1 + atmosphere.night * 1.6;
-  world.update(dt, player.z, g.t);
+  world.update(dt, player.z, g.t, player.off);
+  fork.draw(g.t);
   water.update(player.z, g.real);
   // Picture effects: streaks during a speed boost, a white flash with lightning.
   const pu = post.u;
@@ -2110,7 +2149,7 @@ function frame(now) {
 // ?debug exposes hooks for testing.
 if (DEBUG) {
   board.lock();           // these hooks can set any score, so a debug run is never posted
-  window.__buoy = { botPay, revivePrice, lanterns, winter, items, SEASON, get scarf() { return scarf; }, trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { fork, botPay, revivePrice, lanterns, winter, items, SEASON, get scarf() { return scarf; }, trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; }, get ghost() { return ghost; }, recorder, shareRun };
 }
@@ -2121,7 +2160,7 @@ new GLTFLoader().load(
   (gltf) => {
     // v55: the bot is built in code as a smooth nun buoy; the Blender file still lends its materials.
     const bot = buildBot(gltf.scene.getObjectByName('BuoyBot') || gltf.scene, 'nun');
-    ghost = new Ghost(scene, bot.clone(), quality, (d) => RIDE.height * rideLift(d));
+    ghost = new Ghost(scene, bot.clone(), quality, (d) => RIDE.height * rideLift(d), fork);
     player = new Player(scene, bot, quality);
     scarf = new Scarf(bot);
     wearScarf();

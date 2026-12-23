@@ -40,6 +40,8 @@ const run = await page.evaluate((B) => {
   while (b.g.distance < B.distance && i < 40000) {
     b.g.powers.shield = 5;                           // never crash; obstacles fly off instead
     if (b.g.distance % 700 < 60) b.g.powers.speed = 1;
+    const f = b.fork.forks[b.fork.k];                // every other fork: over the tow
+    if (f && b.fork.k % 2 === 0 && b.g.distance < f.from && b.g.distance > f.from - 12) b.player.lane = f.lane;
     if (i % 900 === 450) b.post.scale = 0.8;         // the heavy-moment resolution must not build anything
     // Take every way down under the jetty, and swipe up at the light (every third time too late).
     const way = b.spawner.obstacles.find((o) => o.on && o.door && o.live && b.player.z - o.z > 0 && b.player.z - o.z < b.g.speed);
@@ -61,12 +63,13 @@ const run = await page.evaluate((B) => {
     }
     i++;
   }
-  return { grew, maxCalls, maxTris, avgCalls: Math.round(sum / n), programs: r.info.programs.length, distance: Math.round(b.g.distance), bosses: b.g.bosses, unders: b.g.unders, roofs: b.g.roofs, tripCalls };
+  return { grew, maxCalls, maxTris, avgCalls: Math.round(sum / n), programs: r.info.programs.length, distance: Math.round(b.g.distance), bosses: b.g.bosses, unders: b.g.unders, roofs: b.g.roofs, tripCalls, tows: b.g.tally.tows };
 }, BUDGET);
 console.log('run', JSON.stringify(run));
 for (const m of run.grew) fail(m);
 if (run.distance < BUDGET.distance) fail(`run stopped at ${run.distance} m`);
 if (!run.unders || !run.roofs) fail('no trip under the jetty in the run');
+if (!run.tows) fail('no tow was crossed');
 if (run.maxCalls > BUDGET.calls) fail(`draw calls ${run.maxCalls} > ${BUDGET.calls}`);
 if (run.maxTris > BUDGET.triangles) fail(`triangles ${run.maxTris} > ${BUDGET.triangles}`);
 

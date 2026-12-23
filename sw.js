@@ -38,7 +38,7 @@ const PRECACHE = [
   './src/water.js',
   './src/atmosphere.js',
   './src/scenery.js',
-  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/under.js', './src/botmodel.js', './src/bots.js', './src/botgear.js',
+  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/forkplan.js', './src/fork.js', './src/patterns.js', './src/under.js', './src/underplan.js', './src/botmodel.js', './src/bots.js', './src/botgear.js',
   './src/board.js',
   './src/ghost.js', './src/ghosttrace.js',
   './src/season.js', './src/winter.js',

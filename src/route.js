@@ -4,7 +4,7 @@
 // challenge link still replays a friend's exact course.
 import { rng } from './meta.js';
 import { DIFFICULTY, MILESTONE_EVERY, speedAt } from './config.js';
-import { tripLength } from './under.js';
+import { tripLength } from './underplan.js';
 
 const LAP = 2200, FIRST_DIVE = 2150, DIVE_LEN = 420, GUT_LEN = 560;
 const LAPS = 24;                       // more than 50 km: nobody runs out of route
@@ -81,6 +81,8 @@ function findDoors(hand, at, lens, from, to) {
   return out;
 }
 export const doorsAt = () => doors;
+// Is distance d in the stretch of a dealt trip under the jetty? The row with the hole can come a little after its mark.
+export const tripAt = (d) => doors.some((w) => d >= w - 10 && d < w + room(w) + 10);
 
 // Index of the piece of this type at distance d, or -1. before and after widen the stretch.
 export function pieceAt(type, d, before = 0, after = before) {

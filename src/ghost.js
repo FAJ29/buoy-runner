@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKINS } from './config.js';
 import { Player } from './player.js';
 import { distanceAt, applyEvents } from './ghosttrace.js';
+import { offsetAt } from './forkplan.js';
 
 const NO_POWERS = { speed: 0, shield: 0, magnet: 0, double: 0 };
 const SHOW_AHEAD = 150, FADE = 30, SHOW_BEHIND = 2.5;       // metres: past SHOW_BEHIND it would stand in front of the camera
@@ -33,9 +34,10 @@ function compact(model, mat) {
 }
 
 export class Ghost {
-  // model: a fresh copy of the bot. lift(d): height of the wave at distance d.
-  constructor(scene, model, quality, lift) {
+  // model: a fresh copy of the bot. lift(d): height of the wave at distance d. fork: where the jetty forks (fork.js).
+  constructor(scene, model, quality, lift, fork) {
     this.lift = lift;
+    this.fork = fork;
     this.mat = new THREE.MeshLambertMaterial({ color: '#bfefff', emissive: '#1f9fd0', emissiveIntensity: 0.55, transparent: true, opacity: 0.5 });
     compact(model, this.mat);
     this.bot = new Player(scene, model, quality);
@@ -78,6 +80,7 @@ export class Ghost {
     p.reset();
     p.level = 0;
     this.t = 0; this.d = 0; this.next = 0;
+    this.k = 0; this.tow = null;  // the fork that comes next for it, and the tow it is on
     this.down = false;           // it has reached the end of its run
     this.lead = 0;               // who was ahead at the last call: 1 the ghost, -1 you
     this.quiet = 0;              // seconds until the next word about a change of lead
@@ -85,6 +88,15 @@ export class Ghost {
     p.root.visible = false;
   }
   start() { this.on = !!this.trace; }
+
+  // It takes the tow where the friend did: its lane at the fork decides, as for the player.
+  _way(p, t) {
+    const F = this.fork, f = F.forks[this.k];
+    if (f && this.d >= f.from) { this.tow = p.lane === f.lane ? f : null; this.k++; }
+    if (this.tow && this.d >= this.tow.to) this.tow = null;
+    p.off = this.tow ? offsetAt(this.tow, this.d) : 0;
+    this.deck = this.tow && this.tow === F.forks[F.k] ? F.height(this.d, t) : 0;
+  }
 
   // dt: game seconds. d: your distance. Returns 'passed' or 'behind' when the lead changes, 'outran' when you pass
   // the place where its run ended, else ''.
@@ -97,7 +109,8 @@ export class Ghost {
     const speed = dt > 0 ? (this.d - was) / dt : 0;
     p.z = -this.d;
     this.next = applyEvents(this.trace, this.next, this.d, p);
-    p.ground = this.lift(this.d) + p.level;
+    this._way(p, gameT);
+    p.ground = this.lift(this.d) + p.level + this.deck;
     let said = '';
     if (this.t >= this.trace.secs) {
       if (!this.down) { this.down = true; p.sliding = 0; }
