@@ -38,5 +38,22 @@ jobs:
         run: SEASON=none node tools/perf-test.mjs http://localhost:8123
       - name: Run the perf test in winter
         run: SEASON=winter node tools/perf-test.mjs http://localhost:8123
+  # Whole runs, drawn in software: slow on a GitHub machine, so they get their own job and time limit.
+  runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Serve the game
+        run: python3 -m http.server 8123 >/dev/null 2>&1 &
       - name: Race a ghost on the same course
         run: node tools/ghost-test.mjs http://localhost:8123
+      - name: Every bot scores the same, old saves keep everything
+        run: node tools/economy-test.mjs http://localhost:8123

@@ -19,7 +19,8 @@ import { Pace } from './pace.js';
 import { Water, WATER_Y } from './water.js';
 import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
-import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
+import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADES, UPGRADE_KEYS } from './meta.js';
+import { BOTS, BotPay } from './bots.js';
 import { Boss, bossAt } from './boss.js';
 import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow, GUT, gutAt, gutIn, gutUnder, gutStart, Gut, chargeAt } from './ride.js';
 import { dealRoute, routePieces, doorsAt } from './route.js';
@@ -287,7 +288,7 @@ const taps = new Taps(scene, camera, sparks, {
     popup('Sent back! +' + 5 * mult());
   },
   swing(o, perfect) {
-    g.tally.swings++;
+    g.tally.swings++; botPay.event('air');
     o.live = false; o.passed = true;                      // the rope carries the bot over, whatever the speed
     player.grounded = true; player.jump();
     const coins = (perfect ? 12 : 4) * mult();
@@ -326,6 +327,7 @@ const boss = new Boss(scene, spawner, sparks, {
   gone() { $('bossBar').classList.add('hidden'); },
 });
 let player = null;
+const botPay = new BotPay();         // coins the bot's ability earns: they go to the bank, never into the score
 let ghost = null;                      // the friend's recorded run, made with the player at load
 const recorder = new Recorder();       // records this run, for a challenge link or the leaderboard
 const friend = () => challenge?.name || 'Your friend';
@@ -418,7 +420,7 @@ function newRun() {
   player.reset();
   world.reset(0);
   spawner.reset(diff(), quietZone, g.seed);
-  trip.reset(); g.camG = 0; g.doorSaid = false; g.unders = 0; g.roofs = 0;
+  trip.reset(); trip.arm = UNDER.arm + upgrades.airTime(); g.camG = 0; g.doorSaid = false; g.unders = 0; g.roofs = 0;
   $('airBar').classList.add('hidden');
   setRivals();
   recorder.reset();
@@ -437,6 +439,8 @@ function newRun() {
   g.bosses = 0;
   g.powerMax = {};
   for (const k of UPGRADE_KEYS) g.powerMax[k] = POWERS[k].dur * upgrades.durMult(k);
+  botPay.start(g.skin);
+  g.jetHull = 0;
   g.magnetRadius = POWERS.magnet.radius + upgrades.magnetBonus();
   g.zone = 'sea';
   weather.set(null, true);
@@ -489,7 +493,6 @@ function toMenu() {
   audio.setPaused(false);
   newRun();
   audio.startMusic('menu');
-  audio.energy = 0;
   setState('menu', 'menu');
   refreshMenu();
 }
@@ -511,10 +514,13 @@ function pause(on) {
 // ---------- revive: pay coins from the bank to get up and keep the run going ----------
 // Twice a run at most, dearer the second time. The Yes button is dead for the first moment, so a
 // swipe still in the air when the card opens cannot buy by accident.
-const REVIVE = { price: [250, 600], time: 5, guard: 0.7 };
-const canRevive = () => g.mode !== 'tutorial' && g.revives < REVIVE.price.length && bank.get() >= REVIVE.price[g.revives];
+// The price follows what the run has paid: a third of its coins the first time, all of them the second
+// (to the next 50), so it stays a real choice after a short run and after a long one.
+const REVIVE = { floor: [250, 600], share: [1 / 3, 1], time: 5, guard: 0.7 };
+const revivePrice = () => Math.max(REVIVE.floor[g.revives], Math.ceil((g.coins * REVIVE.share[g.revives]) / 50) * 50);
+const canRevive = () => g.mode !== 'tutorial' && g.revives < REVIVE.floor.length && bank.get() >= revivePrice();
 function offerRevive() {
-  const price = REVIVE.price[g.revives];
+  const price = revivePrice();
   g.state = 'revive';
   g.reviveT = REVIVE.time;
   $('reviveText').textContent = `Keep going? You have 🪙 ${bank.get()}. A revived run is not ranked.`;
@@ -525,7 +531,7 @@ function offerRevive() {
 function endRevive(yes) {
   if (g.state !== 'revive') return;
   $('revive').classList.add('hidden');
-  if (!yes || !bank.spend(REVIVE.price[g.revives])) { gameOver(); return; }
+  if (!yes || !bank.spend(revivePrice())) { gameOver(); return; }
   g.revives++;
   player.dead = false;
   player.y = trip.state === 'under' ? UNDER.floor : 0; player.vy = 0; player.grounded = true; player.gravK = 1; player.rising = false;
@@ -613,7 +619,7 @@ function jetEvents(dt) {
   if (k >= 0 && k === g.jetOff) return;                    // thrown off this one: run on
   if (g.chainT > 0 && (g.chainT -= dt) <= 0) g.chain = 0;
   if (k >= 0 && g.jetK !== k) {
-    g.jetK = k; g.ramps = 0; g.chain = 0;
+    g.jetK = k; g.ramps = 0; g.chain = 0; g.jetHull = upgrades.jetHull();
     toast('🚤 Jet ski! Hit the ramps, miss the containers', 2.6);
     audio.horn();
     g.lens = Math.max(g.lens || 0, 0.5);
@@ -633,6 +639,13 @@ function jetRamp(o) {
   if (o.type === 'block') {
     knock(o, false);
     o.vx *= 2.4;                       // well out of the camera's way
+    if (g.jetHull > 0) {               // the upgraded hull takes it and rides on
+      g.jetHull--;
+      g.shake = Math.max(g.shake, 0.3);
+      buzz(30);
+      popup(g.jetHull ? `Hull held! ${g.jetHull} left` : 'Hull held! Last one');
+      return;
+    }
     g.jetOff = g.jetK; g.jetK = -1;
     g.powers.shield = Math.max(g.powers.shield, 1.5);
     g.shake = Math.max(g.shake, 0.4);
@@ -648,7 +661,7 @@ function jetRamp(o) {
     player.vy = PHYS.jumpV * 1.15;
     player.sliding = 0;
     player.play('flip');
-    g.ramps++; g.tally.ramps++;
+    g.ramps++; g.tally.ramps++; botPay.event('air');
     g.chain = Math.min(JET.chainMax, g.chain + 1); g.chainT = JET.chainTime;
     const pay = JET.ramp + JET.chain * (g.chain - 1);
     g.coins += pay;
@@ -752,15 +765,17 @@ function underEvents(dt) {
     const o = spawner.obstacles.find((x) => x.on && x.door && player.z - x.z > 0 && player.z - x.z < 2.2 * g.speed);
     if (o) { g.doorSaid = true; toast(touch ? 'Blue hole: swipe down to go under' : 'Blue hole: press down to go under', 2.6); }
   }
-  const was = trip.window && trip.d > trip.at - UNDER.arm * trip.v;
+  const was = trip.window && trip.d > trip.at - trip.arm * trip.v;
   const out = trip.update(g.distance, player, g.speed, dt);
-  if (!was && trip.window && trip.d > trip.at - UNDER.arm * trip.v) { popup(touch ? 'Swipe up!' : 'Jump!'); audio.lane(); }
+  if (!was && trip.window && trip.d > trip.at - trip.arm * trip.v) { popup(touch ? 'Swipe up!' : 'Jump!'); audio.lane(); }
   if (out) {
     g.lens = 1; g.heavyT = 1.5;
     later(1, () => audio.splash(true));
     spray.burst(player.x, 0.1, -trip.at - 2, 40, '#ffffff', { speed: 5, up: 11, size: 0.13, life: 0.9, spread: 1.6 });
     if (out === 'roof') {
       g.roofs++;
+      const tank = 10 * upgrades.level('air');
+      if (tank) { g.coins += tank; popup(`Air left! +${tank}`); }
       g.shake = Math.max(g.shake, 0.3);
       player.play('flip');
       addFlow();
@@ -805,7 +820,7 @@ function botReacts() {
 
 function gameOver() {
   checkMissions(true);
-  const banked = bank.add(g.coins);
+  const banked = bank.add(g.coins + botPay.coins);
   g.isBest = g.mode !== 'tutorial' && !g.revives && g.score > g.best && g.score > 0;      // a bought revive: no best score, no ranking
   if (g.isBest) { g.best = Math.floor(g.score); store.set(bestKey(), g.best); }
   $('finalScore').textContent = Math.floor(g.score);
@@ -825,6 +840,7 @@ function gameOver() {
     }
     lines.push(s > challenge.score ? `Challenge beaten! ${s} vs ${challenge.score}` : `Challenge: ${challenge.score - s} short of ${challenge.score}`);
   }
+  if (botPay.coins) lines.push(`${botPay.name}, ${botPay.bot.skill}: +${botPay.coins} coins`);
   for (const m of g.runMissions) lines.push(`✔ ${m.text}` + (m.reward ? ` +${m.reward}` : ''));
   if (g.mode !== 'tutorial') {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
@@ -880,6 +896,8 @@ function hud(force) {
   setText('score', String(Math.floor(g.score)));
   if (hudCache.coins !== String(g.coins)) g.hudWake = g.real;      // a coin wakes the HUD up
   setText('coins', String(g.coins));
+  setHidden($('botCoins'), 'h:bot', !botPay.coins);
+  if (botPay.coins) setText('botCoins', '+' + botPay.coins);
   setText('dist', Math.floor(g.distance) + ' m');
   if (g.mode === 'challenge' && challenge) setText('target', g.score > challenge.score ? 'Beaten!' : String(challenge.score));
   if (ghost?.on) setText('ghostGap', ghostGap());
@@ -931,10 +949,14 @@ function selectSkin(name) {
   player?.setSkin(name);
   refreshSkins();
 }
+// The ability of the chosen bot, or of the one just tapped.
+function showSkill(name) { $('botSkill').innerHTML = '<b></b> <span></span>'; $('botSkill').firstChild.textContent = BOTS[name].skill; $('botSkill').lastChild.textContent = BOTS[name].text; }
 function refreshSkins() {
+  showSkill(g.skin);
   for (const b of $('skins').children) {
     const s = b.dataset.skin, owned = skins.owned(s);
     b.classList.toggle('selected', s === g.skin);
+    if (s === g.skin) { const row = $('skins'), x = b.offsetLeft - row.offsetLeft; if (x < row.scrollLeft || x + b.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = x - row.clientWidth / 2 + b.offsetWidth / 2; }
     b.classList.toggle('locked', !owned);
     const tag = b.querySelector('.price');
     tag.textContent = owned ? '' : `🪙 ${SKIN_PRICE[s]}`;
@@ -942,8 +964,8 @@ function refreshSkins() {
 }
 // Nothing is bought on a single tap: every purchase asks first.
 let confirmYes = null;
-function confirmBuy(name, price, onYes) {
-  $('confirmText').textContent = `Buy ${name} for 🪙 ${price}? You have ${bank.get()}.`;
+function confirmBuy(name, price, onYes, note = '') {
+  $('confirmText').textContent = `Buy ${name} for 🪙 ${price}? You have ${bank.get()}.${note && ' ' + note + '.'}`;
   $('confirmYes').textContent = `Buy for ${price}`;
   confirmYes = onYes;
   $('confirm').classList.remove('hidden');
@@ -957,17 +979,18 @@ function tapSkin(s) {
   audio.unlock();
   $('menuMsg').textContent = '';
   if (skins.owned(s)) { audio.click(); selectSkin(s); if (player && !player.act) player.play('wave'); return; }
+  showSkill(s);
   const need = SKIN_PRICE[s] - bank.get();
   if (need > 0) { audio.click(); $('menuMsg').textContent = `${s} costs ${SKIN_PRICE[s]} coins. ${need} more to go!`; return; }
   audio.click();
-  confirmBuy(`the ${s} skin`, SKIN_PRICE[s], () => {
+  confirmBuy(`the ${s}`, SKIN_PRICE[s], () => {
     if (!skins.buy(s)) return;
     audio.newBest();
     $('menuMsg').textContent = `${s} unlocked!`;
     selectSkin(s);
     if (player && !player.act) player.play('spin');
     refreshMenu();
-  });
+  }, BOTS[s].text);
 }
 for (const s of SKINS) {
   const b = document.createElement('button');
@@ -1218,6 +1241,7 @@ function endFlow() {
 const events = {
   coin(c) {
     g.coins++;
+    botPay.coin(atmosphere.under > 0.5 || g.gutA > 0.5, !!g.weather, atmosphere.night > 0.5);
     g.combo = g.real - g.lastCoin < 0.6 ? g.combo + 1 : 1;
     g.maxCombo = Math.max(g.maxCombo, g.combo);
     g.lastCoin = g.real;
@@ -1265,7 +1289,7 @@ const events = {
     if (n < 3 && g.mode !== 'tutorial') toast('One breath! Follow the coins to the light', 2.4);
   },
   smash(o) {
-    g.smashes++;
+    g.smashes++; botPay.event('smash');
     addFlow();
     buzz(20);
     g.shake = Math.max(g.shake, 0.25);
@@ -1276,7 +1300,7 @@ const events = {
     if (o.type === 'snowball') g.balls++;
     if (g.real - g.lastNear < 1.2) return;
     g.lastNear = g.real;
-    g.nearMisses++;
+    g.nearMisses++; botPay.event('near');
     addFlow();
     const bonus = SCORE.nearMiss * mult();
     g.score += bonus;
@@ -1561,25 +1585,29 @@ function renderShop() {
   renderUpgrades(root);
 }
 const UPGRADE_TEXT = { speed: 'Speed boost lasts longer', shield: 'Shield lasts longer', magnet: 'Magnet lasts longer and reaches further', double: 'Score ×2 lasts longer' };
+const upgradeName = (k) => (k === 'jet' ? 'Jet ski hull' : k === 'air' ? 'Air tank' : POWERS[k].label);
+const upgradeText = (k, lv) => (k === 'jet' ? (lv ? `Takes ${lv} container hit${lv > 1 ? 's' : ''} a ride` : 'Takes a container hit and rides on')
+  : k === 'air' ? `More time to swipe for the roofs (${(UNDER.arm + upgrades.airTime()).toFixed(2)} s)${lv ? `, +${10 * lv} coins a launch` : ''}`
+  : `${UPGRADE_TEXT[k]} (${(POWERS[k].dur * upgrades.durMult(k)).toFixed(1)} s)`);
 function renderUpgrades(root) {
   const h = document.createElement('h2');
-  h.textContent = 'Power-up upgrades';
+  h.textContent = 'Upgrades';
   root.appendChild(h);
-  for (const k of UPGRADE_KEYS) {
+  for (const k of Object.keys(UPGRADES)) {
     const lv = upgrades.level(k), price = upgrades.price(k);
     const row = document.createElement('div');
     row.className = 'upgrade';
     row.innerHTML = '<span class="uname"></span><button></button><span class="udesc"></span>';
-    row.querySelector('.uname').innerHTML = `${POWERS[k].label} <span class="pips">${'●'.repeat(lv)}${'○'.repeat(5 - lv)}</span>`;
-    row.querySelector('.udesc').textContent = `${UPGRADE_TEXT[k]} (${(POWERS[k].dur * upgrades.durMult(k)).toFixed(1)} s)`;
+    row.querySelector('.uname').innerHTML = `${upgradeName(k)} <span class="pips">${'●'.repeat(lv)}${'○'.repeat(UPGRADES[k].length - lv)}</span>`;
+    row.querySelector('.udesc').textContent = upgradeText(k, lv);
     const b = row.querySelector('button');
     b.textContent = price === null ? 'Max' : `🪙 ${price}`;
     b.disabled = price === null;
     b.onclick = () => {
       if (bank.get() < price) { shopMsg(`You need ${price - bank.get()} more coins.`); audio.click(); return; }
       audio.click();
-      confirmBuy(`${POWERS[k].label} level ${lv + 1}`, price, () => {
-        if (upgrades.buy(k) === 'bought') { shopMsg(`${POWERS[k].label} upgraded!`); audio.newBest(); }
+      confirmBuy(`${upgradeName(k)} level ${lv + 1}`, price, () => {
+        if (upgrades.buy(k) === 'bought') { shopMsg(`${upgradeName(k)} upgraded!`); audio.newBest(); }
         renderShop();
       });
     };
@@ -1810,7 +1838,6 @@ function update(rawDt) {
     const base = speedAt(diff(), g.distance);
     g.rideA = rideNow();
     g.speed = base * (g.powers.speed > 0 ? POWERS.speed.mult : 1) * (1 + (RIDE.speed - 1) * g.rideA) * (g.jetK >= 0 ? JET.speed : 1);
-    audio.energy = clamp((base - diff().start) / 18, 0, 1);
     const step = g.speed * dt;
     g.distance += step;
     g.score += step * SCORE.perMeter * mult();
@@ -1870,7 +1897,8 @@ function update(rawDt) {
       const st = stageAt(g.distance, diff());
       if (st > g.stage) { g.stage = st; if (STAGES[st].text) toast(STAGES[st].text, 2.6); }
       if (g.distance >= g.nextMilestone) {
-        toast(`${g.nextMilestone} m!`, 1.4);
+        const survey = botPay.event('mark');
+        toast(survey ? `${g.nextMilestone} m! +${survey} coins` : `${g.nextMilestone} m!`, 1.4);
         audio.milestone();
         if (g.diveA > 0 || g.gutA > 0 || trip.state) { /* no whale under the sea or inside the kraken */ }
         else if (!settings.reduceMotion && g.nextMilestone % (2 * MILESTONE_EVERY) === 0 && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
@@ -1962,6 +1990,7 @@ function update(rawDt) {
   kraken.update(g.diveA, spawner.calm, player, g.real, rawDt, ch ? -ch.mouth : null);
   atmosphere.farBoost = ch ? 90 * Math.min(1, (GUT.charge - ch.x) / 25) : 0;     // clearer water so you see it coming
   audio.ambience(g.zone, atmosphere.under, g.gutA, g.state === 'playing' || g.state === 'intro', g.real);
+  audio.score?.hear(g, boss, ch, rawDt);       // the music follows speed, flow, close calls and bosses (music.js)
   // The mouth stands across the route at the end of every swallowing dive.
   const gk = routed ? gutAt(g.distance) : -1;
   gut.update(g.gutA, player.z, ch ? -ch.mouth : gk >= 0 ? -gutStart(gk) : null, g.real);
@@ -2081,7 +2110,7 @@ function frame(now) {
 // ?debug exposes hooks for testing.
 if (DEBUG) {
   board.lock();           // these hooks can set any score, so a debug run is never posted
-  window.__buoy = { lanterns, winter, items, SEASON, get scarf() { return scarf; }, trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { botPay, revivePrice, lanterns, winter, items, SEASON, get scarf() { return scarf; }, trip, doorsAt, pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; }, get ghost() { return ghost; }, recorder, shareRun };
 }

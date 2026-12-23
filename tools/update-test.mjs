@@ -4,6 +4,7 @@
 //       node tools/update-test.mjs --old DIR            updates from the release in DIR (for example main)
 //       node tools/update-test.mjs --old DIR --new DIR  tests DIR's own update path
 //       node tools/update-test.mjs --webkit             the same in WebKitGTK (tools/webkit-page.mjs)
+//       node tools/update-test.mjs --stress 200         updates again and again for 200 s and counts stalled switches
 // Needs Playwright. CHROME=/path/to/chrome to use another browser. ONLY=name runs one case.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -109,6 +110,23 @@ const cases = {
     await atMenu(page, 'v902');
     return s;
   },
+  // The player taps while the page still talks to the old worker ("the menu is up", 3 s after it opened).
+  // That wakes the old worker again, and the switch waited for it to fall asleep.
+  async 'old worker is busy at the tap'(page) {
+    const s = await site(release(OLD, 901));
+    await install(page, s, 'v901');
+    s.dir = release(NEW, 902);
+    await check(page); await offered(page);
+    await page.evaluate(() => {
+      const w = navigator.serviceWorker.controller, end = performance.now() + 1500;
+      document.getElementById('updateBtn').addEventListener('click', function talk() { w.postMessage('version'); if (performance.now() < end) setTimeout(talk, 4); });
+    });
+    const t = Date.now();
+    await tapUpdate(page);
+    await atMenu(page, 'v902');
+    console.log(`      switched and at the menu after ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    return s;
+  },
   // A slow phone: the old worker answers for the page, and the new one takes over before the scripts load.
   async 'new version takes over mid-load'(page) {
     const s = await site(release(OLD, 901, (patch) => {
@@ -192,6 +210,33 @@ else {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined,
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'] });
   newPage = async () => (await browser.newContext({ viewport: { width: 200, height: 432 } })).newPage();
+}
+// A stalled switch depends on hundredths of a second, so one update proves nothing. Half of these go from OLD to
+// NEW, half from NEW to NEW. Before v71 about 1 in 5 stalled when two of these ran at once on 4 cores.
+if (process.argv.includes('--stress')) {
+  const end = Date.now() + Number(process.argv[process.argv.indexOf('--stress') + 1]) * 1000;
+  let done = 0, stalled = 0;
+  await Promise.all([1, 2, 3].map(async () => {
+    while (Date.now() < end) {
+      const page = await newPage(), s = await site(release(OLD, 901));
+      let at = 'first install';
+      try {
+        await install(page, s, 'v901');
+        for (const v of [902, 903]) {
+          s.dir = release(NEW, v);
+          at = `v${v}: offer`; await check(page); await offered(page);
+          at = `v${v}: switch`; await tapUpdate(page);
+          at = `v${v}: menu`; await atMenu(page, `v${v}`);
+          done++;
+        }
+      } catch (e) { stalled++; console.log(`FAIL  ${at}: ${e.message.split('\n')[0]}`); }
+      s.close();
+      await Promise.race([page.close(), new Promise((r) => setTimeout(r, 3000))]);      // a blank page may not close
+    }
+  }));
+  fs.rmSync(TMP, { recursive: true, force: true });
+  console.log(`${done} updates, ${stalled} stalled`);
+  process.exit(stalled ? 1 : 0);
 }
 let bad = 0;
 const todo = Object.entries(cases).filter(([n]) => !process.env.ONLY || n.includes(process.env.ONLY));

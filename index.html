@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-version="v70">
+<html lang="en" data-version="v71">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -89,7 +89,10 @@
       function reload() { location.reload(); }
       // A new version took over while this page was still loading: its files could come from both. Start over.
       var sw = navigator.serviceWorker;
-      if (sw && sw.controller) sw.addEventListener('controllerchange', function () { if (!over) reload(); });
+      if (sw && sw.controller) sw.addEventListener('controllerchange', function () {
+        var w = sw.controller, go = function () { if (!over && w.state === 'activated') reload(); };
+        if (w) { w.addEventListener('statechange', go); go(); }
+      });
       function repair() {
         var jobs = [];
         try {
@@ -171,7 +174,7 @@
   <div id="hud" class="hidden">
     <div class="hud-top">
       <div class="stat"><span class="label">Score</span><span id="score">0</span><span id="mult" class="mult hidden">×2</span><span id="lifeBadge" class="lifebadge hidden" title="Life ring: one free crash">🛟</span></div>
-      <div class="stat small"><span class="label">Coins</span><i class="coin" aria-hidden="true"></i><span id="coins">0</span></div>
+      <div class="stat small"><span class="label">Coins</span><i class="coin" aria-hidden="true"></i><span id="coins">0</span><span id="botCoins" class="botcoins hidden"></span></div>
       <div class="stat small"><span class="label">Distance</span><span id="dist">0 m</span></div>
       <div id="targetStat" class="stat target hidden"><span class="label">Beat</span><span id="target">0</span></div>
       <button id="muteBtn" class="icon hudbtn" aria-label="Mute">🔊</button>
@@ -200,7 +203,8 @@
         <strong>Challenge!</strong> <span id="challengeText"></span>
         <button id="challengeCancel" class="link">No thanks</button>
       </div>
-      <div id="skins" class="skins" aria-label="Choose a skin"></div>
+      <div id="skins" class="skins" aria-label="Choose a bot"></div>
+      <p id="botSkill" class="botskill"></p>
       <p id="menuMsg" class="menumsg"></p>
       <div id="diffs" hidden></div>
       <button id="playBtn" class="primary play">Play</button>

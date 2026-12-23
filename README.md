@@ -39,13 +39,27 @@ Screenshots are from v24, taken in a headless browser (software rendering), so t
 | Slide | ↓ or S | Swipe down |
 | Pause | P or Esc | Pause button |
 
-Pick a skin and press Play. There is one game for everyone: it starts gentle (about 11 m/s) and never stops
+Pick a bot and press Play. There is one game for everyone: it starts gentle (about 11 m/s) and never stops
 getting faster (about 20 m/s at 1000 m, 34 at 4000 m). Tutorial is a separate slow run with hints.
 
 ### Scoring and coins
 
-Coins you grab are saved in a coin bank. Spend them on the Racer, Astronaut and Explorer skins, or in the Shop on beacon colours, trails and
-power-up upgrades (five levels for each power-up: each level makes it last 15% longer, and the magnet also reaches further).
+Coins you grab are saved in a coin bank. Spend them on new bots, or in the Shop on beacon colours, trails and
+upgrades (five levels for each power-up: each level makes it last 15% longer, and the magnet also reaches further; three levels for the jet ski hull: each takes one more container in a ride).
+
+**Bots.** Each of the seven has one small ability (`src/bots.js`):
+
+| Bot | Price | Ability |
+|---|---|---|
+| Engineer | free | +10 coins for each obstacle you smash |
+| Racer | 1500 | +10 coins for each close call |
+| Astronaut | 4000 | +15 coins for each rope swing and jet ski ramp |
+| Explorer | 8000 | +25 coins at every 500 m mark |
+| Diver | 15000 | Coins under the sea and in the kraken pay double |
+| Skipper | 20000 | Coins in rain and snow pay double |
+| Watchman | 30000 | Coins after dark pay double |
+
+An ability only pays coins into the bank. It never changes the score, the speed, the course or a crash, so the leaderboard and challenges are fair whichever bot you run. Upgrades do count on the leaderboard: everyone earns them by running. `node tools/economy-test.mjs` checks that every bot gets the same score from the same run, and that old saves keep their coins and purchases.
 
 The **flow multiplier** goes up one step for each close call, smashed obstacle, power-up and every 10th coin of a streak, up to ×5. It drops back to ×1 after 7 seconds with none of these.
 
@@ -53,7 +67,7 @@ Very rarely a life ring floats by: it forgives one crash in that run.
 Three missions on the start screen pay extra coins. Four set pieces are dealt in a new order each run, two or three of them between dives, the first one after 430 m (`src/route.js`); a challenge link replays its exact order. Wave ride: a wave lifts the bot for 280 m on a board; coins weave across the lanes, driftwood is for jumping and loose mooring buoys are for dodging, and the end pays 40 coins. Jet ski: faster, low obstacles are ramps that throw the bot into a flip, ramps in a row pay more, and a container ends the ride (but not the run). Cross wind: the side it comes from glows, then a gust shoves the bot one lane sideways. Under the sea the same push is a current. Rogue drone: see below. In the deep (from 3100 m) a kraken arm rises beside the walkway and slams one or two lanes; the lanes it will hit glow red first. At 2150 m a whirlpool pulls the walkway under the sea for 420 m. The kraken waits there: its arms slam the lanes, and a tap on an arm sends it back. Four arms sent back and it lets go (+150 coins). The dive repeats every 2200 m. After a crash you can pay coins from the bank to get up and keep going: 250 the first time and 600 the second time in a run. A revived run is not sent to the leaderboard and cannot set a best score. The Trophies page also shows your numbers and a chart of your last twelve runs.
 After a run, **Challenge a friend** shares a link that gives them your exact course and your score to beat. The link also carries a recording of your run (about 3 to 5 characters a second), so they race your see-through ghost. A ghost runs only on the version of the course it was recorded on (`COURSE` in `src/config.js`, checked by `tools/ghost-test.mjs`). `docs/ghosts.sql` adds a Race button to each leaderboard place that has a recording.
 
-**Trophies:** 24 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.
+**Trophies:** 25 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.
 
 ### Seasons
 
@@ -90,11 +104,12 @@ the checks keep scores humanly possible rather than cheat-proof.
 ### Look and feel
 
 - No work is left for the middle of a run: every obstacle is built, every shader is compiled and everything is drawn once off screen (at load, at every Play and when the app returns from the background), and scenery that is not near the bot is neither updated nor drawn. The "Show frame rate" setting also prints the worst frame of the last 3 seconds and the count of late frames (over 25 ms) in the run.
-- The Buoy Bot is a smooth nun buoy (src/botmodel.js): a round can body with soft rims and a domed top, a wide glowing visor, round arms and soft boots. It is built in code; the Blender file only lends its materials. All four skins (Engineer, Racer, Astronaut, Explorer) are rebuilt to fit.
+- The Buoy Bot is a smooth nun buoy (src/botmodel.js): a round can body with soft rims and a domed top, a wide glowing visor, round arms and soft boots. It is built in code; the Blender file only lends its materials. The outfits of Engineer, Racer, Astronaut and Explorer are in the same file; Diver, Skipper and Watchman are in `src/botgear.js`.
 - Living things have smooth bodies: the dolphins, the whale, the gulls, the jellyfish, the sea serpent, the kraken (head and arms), the surfer and the penguins are built from rounded shapes and swept tubes. Islands, palms, rocks and icebergs are rounded too, and machines are built like real steel: tubular rig legs and braces, a lattice derrick, curved hulls, filled sails, rounded container edges and tapered turbine blades.
 - The menus are dark navy panels with one orange button for the main action (Play) and the Bricolage Grotesque font (bundled, works offline). The main menu shows the wordmark over the live sea, coin and best chips, the skins, a Play pill and four tiles (Shop, Ranks, Trophies, Settings). In a run the HUD is plain text on the scene, without boxes.
 - Inside the kraken (from the second dive, about 4,770 m): near the end of the dive the kraken stops attacking and comes down the jetty, eating it, until you run into its mouth. For 560 m you run a bone bridge through its stomach past the wrecks of what it swallowed: a wind turbine tower lying across the bridge (jump), a torn floating-solar raft hanging across it (slide), bent oil-rig legs (dodge), the back half of a ship over two lanes (take the free lane), and acid. Treasure coins lie in the free lanes. When it spits you out you get 120 coins (trophy "Swallowed whole").
 - Sound: every zone has its own background (surf on the coast, gusts in the wind park, machine hum on the oil field, thin wind and cracking ice, bubbles under the sea, a heartbeat inside the kraken). Under the sea and inside the kraken all sound is muffled. Obstacles are heard from their lane: ships and tsunamis horn from their side, things rush past left or right (best with headphones).
+- Music that follows the run (src/music.js): it starts with bass and a light beat, and adds snare and melody, chords, fast hats and a second voice as speed, the flow multiplier and close calls build up. A close call plays a short rising fill on the beat. The drone, the kraken, its charge, its stomach and the wave ride each have their own part, and a crash stops the band. New parts start on the beat.
 - Camera: a lower chase view close behind the bot; the view widens as you get faster (more on the jet ski and with Speed); hits shake the camera smoothly and tilt it a little. Reduce motion in Settings turns the widening and the shake off.
 - The bot reacts: it turns to watch the whale, the kraken and the drone, looks towards a ship or tsunami horn, leans into the wind and the current, and rides the wave in a surf stance with its arms out.
 - Slim HUD: the score stays big; coins and distance are small with an icon; the mute and pause buttons are lighter. After a few quiet seconds in a run, everything but the score fades back, and a coin brings it back.

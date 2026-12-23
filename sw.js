@@ -10,7 +10,7 @@
 //   the loading card can offer to go back to it.
 // - Fetch: always answers. A stuck cache falls through to the network, and a page that cannot be found
 //   at all becomes RESCUE below, never a white screen.
-const VERSION = 'buoy-runner-v70';
+const VERSION = 'buoy-runner-v71';
 
 const PRECACHE = [
   './',
@@ -20,6 +20,7 @@ const PRECACHE = [
   './src/main.js',
   './src/match.js',
   './src/audio.js',
+  './src/music.js',
   './src/bend.js',
   './src/fx.js',
   './src/config.js',
@@ -37,7 +38,7 @@ const PRECACHE = [
   './src/water.js',
   './src/atmosphere.js',
   './src/scenery.js',
-  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/under.js', './src/botmodel.js',
+  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/under.js', './src/botmodel.js', './src/bots.js', './src/botgear.js',
   './src/board.js',
   './src/ghost.js', './src/ghosttrace.js',
   './src/season.js', './src/winter.js',
@@ -57,30 +58,34 @@ const PRECACHE = [
   './assets/thumbs/skin_racer.png',
   './assets/thumbs/skin_astronaut.png',
   './assets/thumbs/skin_explorer.png',
+  './assets/thumbs/skin_diver.png',
+  './assets/thumbs/skin_skipper.png',
+  './assets/thumbs/skin_watchman.png',
 ];
 
 // Written by tools/stamp.mjs: the SHA-256 (first 16 hex digits) of each file in this version.
 // Used only when `version` is VERSION, so an unstamped copy installs without the check.
 // stamp:start
-const STAMP = { version: 'buoy-runner-v70', files: {
-  './index.html': '794893946cd5ab9c',
-  './styles.css': 'b92a8b6244be5755',
+const STAMP = { version: 'buoy-runner-v71', files: {
+  './index.html': '48985ba2de21d5e0',
+  './styles.css': '2dcffb91171425b6',
   './manifest.webmanifest': '55a83d9ab1bd3a55',
-  './src/main.js': 'fc998ad7f932ddc3',
+  './src/main.js': '8e951d2f9693d1f2',
   './src/match.js': 'e18861912ddf42a1',
-  './src/audio.js': '8c44bfe60ce3893e',
+  './src/audio.js': 'df6d4d3f2a22b22f',
+  './src/music.js': '08039f39f7fc984f',
   './src/bend.js': 'f2592fca250cc2fe',
   './src/fx.js': 'e3ce6286eecdd8a7',
-  './src/config.js': 'c1c6f4f335e37119',
+  './src/config.js': 'f6b4c4f15727f7e6',
   './src/geo.js': '217727ebe9f5dff4',
   './src/input.js': '94794f2e802e35a8',
   './src/player.js': '02a0fb09ea8e4b0f',
   './src/spawner.js': 'ce7cb0bce42a39dc',
   './src/world.js': 'f7392bcb22d7e290',
-  './src/meta.js': 'd102706667f65c4f',
+  './src/meta.js': 'a0f8155ff04d1ee4',
   './src/weather.js': '99f3ca11df509da4',
   './src/pwa.js': 'ad58b8328f72149b',
-  './src/update.js': 'b0c87270982388a1',
+  './src/update.js': 'a6858164f8d34260',
   './src/post.js': '3b6139393f1a3eca',
   './src/pace.js': '6c4207919c6c769b',
   './src/water.js': '5e9e1ecd156f9178',
@@ -91,8 +96,10 @@ const STAMP = { version: 'buoy-runner-v70', files: {
   './src/ride.js': '58ca8b2bbcc56eb7',
   './src/route.js': '4246f2f2e2d39dad',
   './src/patterns.js': 'a05e57524d0b4453',
-  './src/under.js': '72e05fa4742116bf',
-  './src/botmodel.js': 'b71d5124d8734209',
+  './src/under.js': '0e2d4c2f10888432',
+  './src/botmodel.js': 'f076596cb53a3438',
+  './src/bots.js': 'd9780525b61b3ddd',
+  './src/botgear.js': 'ef298881e5519c58',
   './src/board.js': 'a5ac1a3f2d67929c',
   './src/ghost.js': '2bef68cd7931b55b',
   './src/ghosttrace.js': '2f861b13246b5da0',
@@ -114,6 +121,9 @@ const STAMP = { version: 'buoy-runner-v70', files: {
   './assets/thumbs/skin_racer.png': '3508d88032c946b5',
   './assets/thumbs/skin_astronaut.png': 'b53623dea149de41',
   './assets/thumbs/skin_explorer.png': 'c14d7e54090b7d33',
+  './assets/thumbs/skin_diver.png': 'de38891e454945b1',
+  './assets/thumbs/skin_skipper.png': '2adada889415aeb0',
+  './assets/thumbs/skin_watchman.png': '04a24b365e3e5737',
 } };
 // stamp:end
 
@@ -190,12 +200,17 @@ async function complete() {
   return hits.every(Boolean);
 }
 
+// Chrome asks for the page's icon within about 0.1 s of the tap on "Update now". If that request arrives just
+// as the browser stops the old worker, the old worker starts again, the switch stalls, and a reload in that
+// state can stay blank. So let it pass first. `node tools/update-test.mjs --stress 200` counts the stalls.
+const SWITCH_PAUSE = 1000;
+
 // ---------- messages from the page ----------
 // Plain strings are what pages up to v66 send. Newer pages send { type } and a port for the answer.
 self.addEventListener('message', (event) => {
   const type = event.data?.type || event.data;
   const answer = (value) => event.ports[0]?.postMessage(value);
-  if (type === 'skipWaiting') self.skipWaiting();
+  if (type === 'skipWaiting') event.waitUntil(wait(SWITCH_PAUSE).then(() => self.skipWaiting()));
   if (type === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
   const job = { ready: complete, previous, goBack, booted: () => booted(event.data.version) }[type];
   if (job) event.waitUntil(job().then(answer, () => answer(null)));

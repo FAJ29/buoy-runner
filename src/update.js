@@ -11,8 +11,8 @@ import { APP_VERSION } from './config.js';
 const $ = (id) => document.getElementById(id);
 const boot = window.buoyBoot;                 // launch notes, kept by the script at the top of index.html
 const sw = navigator.serviceWorker;
-const SWITCH_WAIT = 8000;
-let waiting = null, reloading = false, onOffer = () => {}, retries = 0;
+const SWITCH_WAIT = 20000;
+let waiting = null, reloading = false, bootTimer = 0, onOffer = () => {}, retries = 0;
 
 boot?.step('code', APP_VERSION);
 
@@ -26,12 +26,14 @@ function ask(worker, message, ms = 5000) {
     setTimeout(() => resolve(null), ms);
   });
 }
+// True once the worker has taken over. False if it still waits after SWITCH_WAIT: a reload would then meet
+// the switch half way, and Chrome can leave the page blank.
 function activated(worker) {
   return new Promise((resolve) => {
-    const look = () => { if (worker.state === 'activated') resolve(); };
+    const look = () => { if (worker.state === 'activated') resolve(true); };
     worker.addEventListener('statechange', look);
     look();
-    setTimeout(resolve, SWITCH_WAIT);
+    setTimeout(() => resolve(worker.state !== 'installed'), SWITCH_WAIT);
   });
 }
 function reload() {
@@ -50,10 +52,11 @@ async function apply() {
     btn.textContent = 'Try again';
     return;
   }
+  clearTimeout(bootTimer);
   boot?.tapped();
   worker.postMessage({ type: 'skipWaiting' });
-  await activated(worker);
-  reload();
+  if (await activated(worker)) reload();
+  else btn.textContent = 'Close and reopen the game';
 }
 
 function offer(worker) { waiting = worker; onOffer(); }
@@ -89,7 +92,7 @@ export function start(onUpdate) {
 // The menu is up. A few seconds later the version counts as good, and sw.js drops the older copy.
 export function booted() {
   boot?.step('menu', APP_VERSION);
-  setTimeout(() => {
+  bootTimer = setTimeout(() => {
     if (!boot || boot.log.now.step === 'menu') sw?.controller?.postMessage({ type: 'booted', version: APP_VERSION });
   }, 3000);
 }
