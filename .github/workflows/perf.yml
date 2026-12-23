@@ -32,7 +32,11 @@ jobs:
         run: python3 -m http.server 8123 >/dev/null 2>&1 &
       - name: Test the frame-rate keeper
         run: node tools/pace-test.mjs
+      - name: Test the season's dates and missions
+        run: node tools/season-test.mjs
       - name: Run the perf test
-        run: node tools/perf-test.mjs http://localhost:8123
+        run: SEASON=none node tools/perf-test.mjs http://localhost:8123
+      - name: Run the perf test in winter
+        run: SEASON=winter node tools/perf-test.mjs http://localhost:8123
       - name: Race a ghost on the same course
         run: node tools/ghost-test.mjs http://localhost:8123

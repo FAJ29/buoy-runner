@@ -55,6 +55,12 @@ After a run, **Challenge a friend** shares a link that gives them your exact cou
 
 **Trophies:** 24 trophies, each with a coin reward (for example: run 3000 m, reach ×5 flow, run 400 m in the dark, outlast the rogue drone). The Trophies page also shows your lifetime stats.
 
+### Seasons
+
+From December to February the game opens in a winter harbor: red cabins and fishing boats beside the walkway, strings of light over the deck, a low sun, early dusk and a few flakes in the air. The course is the same in every season, so scores and challenge links stay fair. Blue lanterns stand at the rail; run past in the lane beside one and it lights. Eight winter missions pay coins, and any five of them earn a striped scarf for the bot, which stays when winter is over. **Settings > Seasonal looks and missions** switches all of it off.
+
+Dates, colours, scenery mix, missions and rewards are one table in `src/season.js` (`REWARD_SCALE` turns all rewards at once); the models are in `src/winter.js`. `?season=winter` shows it at any time of year and `?season=none` hides it. Test: `node tools/season-test.mjs`.
+
 ### World leaderboard
 
 Scores can be posted to a public leaderboard: one all-time board. In a run, banners over the walkway mark where the top player, the player just above you and your own best run ended. You pick a nickname the first time. Only the nickname, score, distance, coins

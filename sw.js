@@ -39,6 +39,7 @@ const PRECACHE = [
   './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/under.js', './src/botmodel.js',
   './src/board.js',
   './src/ghost.js', './src/ghosttrace.js',
+  './src/season.js', './src/winter.js',
   './vendor/three.module.js',
   './vendor/three.core.js',
   './vendor/addons/loaders/GLTFLoader.js',

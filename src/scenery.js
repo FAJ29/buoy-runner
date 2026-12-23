@@ -7,6 +7,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { blob, dome, tube, rock, rbox, hull, sheet, strut, box, cyl, cone, merged, vcMaterial } from './geo.js';
 import { WATER_Y, WAVES, seaUniforms, seaMaterial } from './water.js';
 import { bendUniforms } from './bend.js';
+import { SEASON } from './season.js';
+import { dressScenery } from './winter.js';
 
 // Which stretch of the route a distance is in. The farther from shore, the stranger the sea: first the
 // coast, then floating solar, offshore wind, a shipping lane and the oil field. Past those the ice
@@ -49,7 +51,7 @@ let planZone = '', owed = {};
 export function pieceAt(k) {
   if (k < 1) return 'open';
   while (plan.length <= k) {
-    const n = plan.length, zone = zoneAt((n + 0.5) * BEAT), table = ODDS[zone], last = plan[n - 1];
+    const n = plan.length, zone = zoneAt((n + 0.5) * BEAT), table = SEASON?.odds[zone] || ODDS[zone], last = plan[n - 1];
     if (zone !== planZone) {
       planZone = zone; owed = {};
       let first = true;
@@ -477,6 +479,9 @@ export class Scenery {
         at: (k, j, t, o) => { const h = k * 5 + j; o.x = sd(k, j) * (5.6 + hash(h) * 9); o.z = (j - 2) * 7 + hash(h + 2) * 4; o.y = WATER_Y + 1.6 + hash(h + 4) * 3 + Math.sin(t * 1.4 + h) * 0.6;
           o.ry = t * 0.4 + h; o.s = (0.8 + hash(h + 6) * 0.9) * (1 + Math.sin(t * 2.8 + h) * 0.1); } },
     ];
+    // Lit windows and light strings of the season: warm by day, glowing at night.
+    this.glowMat = new THREE.MeshBasicMaterial({ color: 0xffc878 });
+    if (SEASON?.id === 'winter') dressScenery(this.kinds, this.glowMat);
     for (const p of this.kinds) {
       p.mesh = inst(p.geo, p.mat || vcMaterial, p.per * WINDOW);
       p.mesh.receiveShadow = !!p.shadow;
@@ -573,6 +578,7 @@ export class Scenery {
     }
     const blink = Math.sin(t * 3.2) > 0.2 ? 1 : 0.12;
     this.lightMat.color.setRGB(1, 0.16, 0.1).multiplyScalar((0.6 + c.night * 5) * blink);
+    this.glowMat.color.setRGB(1, 0.66, 0.3).multiplyScalar(1.1 + c.night * 2.6);
     this.flameMat.color.setRGB(1, 0.5, 0.1).multiplyScalar(2.6 + c.night * 2.5 + Math.sin(t * 31) * 0.5);
     this.jellyMat.color.setRGB(0.35, 0.9, 1).multiplyScalar(1.3 + c.night * 2.2 + Math.sin(t * 2.8) * 0.3);
 

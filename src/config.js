@@ -6,7 +6,7 @@ export const APP_VERSION = 'v69';
 
 // Fingerprint of the course a seed builds. A ghost only runs on the course it was recorded on. When a change
 // moves obstacles, tools/ghost-test.mjs fails and prints the new value to put here.
-export const COURSE = '6059b7';
+export const COURSE = '5b2f67';
 
 // Public leaderboard: the Supabase project's address and its publishable (public) key.
 // Both are meant to be public. Leave them empty to switch the leaderboard off.
