@@ -24,7 +24,8 @@ async function open(save = {}) {
   }, save);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => check(false, 'page error: ' + e.message));
-  await page.goto(BASE + '/?debug&nosw&tod=0&seed=2');
+  // No season: its snowflakes draw from Math.random too, a different number of times in each load.
+  await page.goto(BASE + '/?debug&nosw&tod=0&seed=2&season=none');
   await page.waitForFunction(() => window.__buoy && window.__buoy.player && window.__buoy.g.state === 'menu', null, { timeout: 120000 });
   return page;
 }
