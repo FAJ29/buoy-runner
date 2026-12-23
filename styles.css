@@ -158,6 +158,11 @@ button.play { width: 100%; font-size: 24px; font-weight: 800; font-stretch: 75%;
 .hud-top .hudbtn + .hudbtn { margin-left: -6px; }
 /* Below the stats row, wherever the iPhone status bar pushes it. */
 #powers { position: absolute; left: 14px; top: calc(max(12px, env(safe-area-inset-top)) + 64px); pointer-events: none; display: flex; flex-direction: column; gap: 6px; }
+.ghoststat {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); background: rgba(6, 23, 43, 0.6); color: #bfefff;
+  border-radius: 999px; padding: 5px 13px; font-size: 14px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.ghoststat b { color: #fff; }
 .power { background: rgba(6, 23, 43, 0.6); border-radius: var(--r-s); padding: 4px 9px 6px; width: 140px; font-size: 12px; font-weight: 700; }
 .power .bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); margin-top: 3px; overflow: hidden; }
 .power .fill { height: 100%; width: 100%; }
@@ -270,6 +275,8 @@ textarea#saveCode { width: 100%; font: 12px ui-monospace, monospace; resize: ver
 .board { list-style: none; padding: 0; margin: 6px 0; font-size: 14.5px; display: grid; gap: 4px; }
 .board li { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; background: var(--raise); border-radius: var(--r-s); padding: 8px 12px; align-items: baseline; }
 .board li.me { background: var(--buoy-soft); box-shadow: inset 0 0 0 1.5px var(--buoy); font-weight: 700; }
+.board li:has(.race) { grid-template-columns: 34px 1fr auto auto; align-items: center; }
+.board .race { padding: 7px 13px; font-size: 13px; border-radius: 999px; }
 .board .brank { color: var(--mist); font-weight: 800; font-stretch: 75%; font-variant-numeric: tabular-nums; }
 .board li:nth-child(-n+3) .brank { color: var(--sun); }
 .board .bscore { font-weight: 700; font-variant-numeric: tabular-nums; }
