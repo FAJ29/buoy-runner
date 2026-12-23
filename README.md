@@ -127,6 +127,12 @@ asks the phone to keep its saved data, shares a score card image, and supports g
 
 **Updates:** the installed app checks for a new version each time you open it, and shows **Update now** on the menu
 (never mid-run). Your coins, trophies and scores are kept. The version number is at the bottom of Settings.
+A new version is used only when every file of it arrived intact, and the version before stays on the phone until
+the new one has reached its menu. If a new version does not start, a card offers **Repair** and **Go back**.
+
+**Releasing:** as the last change before the release commit run `node tools/stamp.mjs vNN`. It sets the version in `sw.js` and
+`src/config.js` and writes the fingerprint of every file; phones refuse a version whose files do not match.
+New files in `src/` must be listed in `PRECACHE` in `sw.js`. Then run `node tools/update-test.mjs --old <folder with the live version>`.
 
 Note for iPhone: the home-screen app and Safari keep separate saved data. Use the save code in Settings to move progress between them.
 

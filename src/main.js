@@ -10,6 +10,7 @@ import { GameAudio } from './audio.js';
 import { Particles } from './fx.js';
 import { Weather } from './weather.js';
 import * as pwa from './pwa.js';
+import * as updates from './update.js';
 import { bendObject, updateBend } from './bend.js';
 import { buildBot } from './botmodel.js';
 import { Post } from './post.js';
@@ -886,7 +887,7 @@ function openSettings() {
   $('set_fps').checked = !!settings.showFps;
   $('loudRow').classList.toggle('hidden', !pwa.hasAudioMode());
   $('saveMsg').textContent = '';
-  showVersion();
+  updates.showVersion();
   $('set_graphics').value = settings.graphics;
   graphicsNote();
   setState('settings', 'settings');
@@ -1856,6 +1857,7 @@ new GLTFLoader().load(
     // Sound is still locked (no tap while loading): show the welcome gate over the menu scene.
     if (!audio.running) { g.gate = true; show('welcome'); }
     updateBadge();
+    updates.booted();
     runShortcut();
     snapCamera = true;
     setTimeout(probeScreen, 1200);      // after the load work has settled
@@ -1935,59 +1937,8 @@ function runShortcut() {
   if (m && g.state === 'menu' && !g.gate) startRun(m);
 }
 
-// Version line in Settings: the code that is running, and the offline copy the service worker holds.
-function showVersion() {
-  $('versionLine').textContent = `Version ${APP_VERSION}`;
-  const sw = navigator.serviceWorker?.controller;
-  if (!sw) return;
-  const onMsg = (e) => {
-    if (e.data?.type !== 'version') return;
-    navigator.serviceWorker.removeEventListener('message', onMsg);
-    const v = String(e.data.version).replace('buoy-runner-', '');
-    $('versionLine').textContent = `Version ${APP_VERSION} · offline copy ${v}`;
-  };
-  navigator.serviceWorker.addEventListener('message', onMsg);
-  sw.postMessage('version');
-}
-
-// ---------- updates ----------
-// The home-screen app checks for a new version when it opens and whenever it comes back to the
-// front. A new version downloads in the background and waits; the player gets an "Update ready"
-// button on the menu or game-over screen (never during a run), or it applies on the next launch.
-// Saves live in localStorage, which updates never touch.
-let waitingSW = null, reloading = false;
-function offerUpdate(sw) {
-  waitingSW = sw;
-  showUpdate();
-}
-function showUpdate() {
-  const calm = ['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies', 'board'].includes(g.state);
-  $('updateBar').classList.toggle('hidden', !(waitingSW && calm));
-}
-$('updateBtn').onclick = () => {
-  if (!waitingSW) return;
-  $('updateBtn').textContent = 'Updating…';
-  waitingSW.postMessage('skipWaiting');
-  setTimeout(() => { if (!reloading) location.reload(); }, 3000);   // in case the switch event never comes
-};
-if ('serviceWorker' in navigator && !params.has('nosw')) {
-  const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloading) return;          // first install: nothing to reload
-    reloading = true;
-    location.reload();
-  });
-  navigator.serviceWorker.register('./sw.js').then((reg) => {
-    const watch = (sw) => {
-      if (!sw) return;
-      sw.addEventListener('statechange', () => { if (sw.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(sw); });
-    };
-    if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
-    watch(reg.installing);
-    reg.addEventListener('updatefound', () => watch(reg.installing));
-    const check = () => reg.update().catch(() => { /* offline: try again later */ });
-    check();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
-    setInterval(check, 30 * 60 * 1000);
-  }).catch((err) => console.warn('Service worker not registered', err));
-}
+// ---------- updates (src/update.js) ----------
+// The "Update ready" button shows on the menu or game-over screen, never during a run.
+const CALM = new Set(['menu', 'over', 'settings', 'shop', 'credits', 'loading', 'install', 'trophies', 'board']);
+function showUpdate() { updates.showBar(CALM.has(g.state)); }
+if (!params.has('nosw')) updates.start(showUpdate);
