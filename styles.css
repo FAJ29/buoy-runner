@@ -104,7 +104,7 @@ button.link { background: none; padding: 6px 8px; font-size: 14px; font-weight: 
 .skins::-webkit-scrollbar { display: none; }
 .skin {
   position: relative; border: 2px solid transparent; border-radius: var(--r-m); background: var(--raise); padding: 4px 2px 7px; scroll-snap-align: start;
-  font-size: 12.5px; font-weight: 700; color: var(--mist); text-align: center; box-shadow: none;
+  font-size: 12.5px; font-weight: 700; font-stretch: 85%; color: var(--mist); text-align: center; box-shadow: none;
 }
 .skin img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; border-radius: 12px; }
 .skin.selected { border-color: var(--buoy); background: var(--buoy-soft); color: var(--foam); }
