@@ -10,7 +10,7 @@
 //   the loading card can offer to go back to it.
 // - Fetch: always answers. A stuck cache falls through to the network, and a page that cannot be found
 //   at all becomes RESCUE below, never a white screen.
-const VERSION = 'buoy-runner-v68';
+const VERSION = 'buoy-runner-v69';
 
 const PRECACHE = [
   './',
@@ -36,7 +36,7 @@ const PRECACHE = [
   './src/water.js',
   './src/atmosphere.js',
   './src/scenery.js',
-  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/botmodel.js',
+  './src/boss.js', './src/taps.js', './src/ride.js', './src/route.js', './src/patterns.js', './src/under.js', './src/botmodel.js',
   './src/board.js',
   './vendor/three.module.js',
   './vendor/three.core.js',
@@ -59,21 +59,21 @@ const PRECACHE = [
 // Written by tools/stamp.mjs: the SHA-256 (first 16 hex digits) of each file in this version.
 // Used only when `version` is VERSION, so an unstamped copy installs without the check.
 // stamp:start
-const STAMP = { version: 'buoy-runner-v68', files: {
-  './index.html': '9df2942e41072bb1',
-  './styles.css': '736fe28aafc09dd4',
+const STAMP = { version: 'buoy-runner-v69', files: {
+  './index.html': '4dc2bf0d1a89293d',
+  './styles.css': '59317897858c8ae7',
   './manifest.webmanifest': '55a83d9ab1bd3a55',
-  './src/main.js': 'a670e8b0ff3493eb',
+  './src/main.js': 'bfff87217b54f897',
   './src/audio.js': '8c44bfe60ce3893e',
   './src/bend.js': 'f2592fca250cc2fe',
   './src/fx.js': 'e3ce6286eecdd8a7',
-  './src/config.js': '70bc0bb41a9a2901',
+  './src/config.js': '5777f8c42995fbc8',
   './src/geo.js': '217727ebe9f5dff4',
   './src/input.js': '94794f2e802e35a8',
-  './src/player.js': '0544dc3ed4bd8692',
-  './src/spawner.js': 'fea4ca650a668be6',
+  './src/player.js': '02a0fb09ea8e4b0f',
+  './src/spawner.js': '5ebb85849450f912',
   './src/world.js': '51b8401b6377d746',
-  './src/meta.js': '8478e753232e9a6e',
+  './src/meta.js': 'd102706667f65c4f',
   './src/weather.js': '99de1690d0242389',
   './src/pwa.js': 'ad58b8328f72149b',
   './src/update.js': 'b0c87270982388a1',
@@ -85,8 +85,9 @@ const STAMP = { version: 'buoy-runner-v68', files: {
   './src/boss.js': '47e95367e11213df',
   './src/taps.js': 'ed705343195aa326',
   './src/ride.js': '58ca8b2bbcc56eb7',
-  './src/route.js': 'a26d8e2a120d3995',
-  './src/patterns.js': '05e3effb57134d93',
+  './src/route.js': '4246f2f2e2d39dad',
+  './src/patterns.js': 'a05e57524d0b4453',
+  './src/under.js': '72e05fa4742116bf',
   './src/botmodel.js': 'b71d5124d8734209',
   './src/board.js': 'c76cdb631bfb2ec4',
   './vendor/three.module.js': '104f561458997220',

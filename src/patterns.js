@@ -74,12 +74,20 @@ for (const [level, set] of Object.entries(SOURCE)) for (const [name, text] of Ob
 const LEVEL2 = STAGES.find((s) => s.feature === 'double').at;
 
 // Share of easy, medium and hard patterns. It shifts with distance; an easy one always stays in as a breather.
-const MIX = [[0, [100, 0, 0]], [LEVEL2, [75, 25, 0]], [600, [35, 60, 5]], [1500, [20, 50, 30]], [3000, [15, 40, 45]], [6000, [10, 30, 60]]];
-const mixAt = (d) => { let m = MIX[0][1]; for (const [at, x] of MIX) if (d >= at) m = x; return m; };
+// Between two entries the shares slide, so no single metre makes the game harder.
+const MIX = [[0, [100, 0, 0]], [LEVEL2, [80, 20, 0]], [600, [55, 45, 0]], [1200, [35, 60, 5]], [2200, [28, 54, 18]], [3500, [20, 48, 32]], [6000, [12, 38, 50]], [9000, [10, 30, 60]]];
+const mixAt = (d) => {
+  let i = MIX.length - 1;
+  while (i > 0 && d < MIX[i][0]) i--;
+  const [at, a] = MIX[i], [to, b] = MIX[i + 1] || [at + 1, a], k = Math.min(1, (d - at) / (to - at));
+  return a.map((x, n) => x + (b[n] - x) * k);
+};
 
 // The time between two rows never falls below this, whatever the speed. A jump lasts 0.63 s; at 0.70 s the search
 // found long courses above 35 m/s where the coin line could not be followed all the way.
 export const MIN_ROW_TIME = 0.78;
+// It starts roomier and closes in slowly, so the game keeps getting harder after the speed curve flattens.
+export const minRowTime = (d) => MIN_ROW_TIME + 0.07 * Math.max(0, Math.min(1, (7000 - d) / 4000));
 
 // Deals the next pattern. R: the course's seeded random numbers. F: stages open so far. u: how far through
 // the stages this mode is (the tutorial opens them sooner). recent: names dealt lately, changed in place.

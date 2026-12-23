@@ -34,18 +34,23 @@ const run = await page.evaluate((B) => {
   const at = { programs: r.info.programs.length, obstacles: b.spawner.obstacles.length,
     geometries: r.info.memory.geometries, textures: r.info.memory.textures };
   r.info.autoReset = false;
-  let maxCalls = 0, maxTris = 0, sum = 0, n = 0, i = 0;
+  let maxCalls = 0, maxTris = 0, sum = 0, n = 0, i = 0, tripCalls = 0;
   const grew = [];
   while (b.g.distance < B.distance && i < 40000) {
     b.g.powers.shield = 5;                           // never crash; obstacles fly off instead
     if (b.g.distance % 700 < 60) b.g.powers.speed = 1;
     if (i % 900 === 450) b.post.scale = 0.8;         // the heavy-moment resolution must not build anything
+    // Take every way down under the jetty, and swipe up at the light (every third time too late).
+    const way = b.spawner.obstacles.find((o) => o.on && o.door && o.live && b.player.z - o.z > 0 && b.player.z - o.z < b.g.speed);
+    if (way && !b.trip.state) { b.player.lane = way.lane; if (b.player.z - way.z < b.g.speed * 0.3 && !(b.player.sliding > 0)) b.input('down'); }
+    if (b.trip.window && b.trip.at - b.g.distance < b.trip.v * 0.4 && b.g.unders % 3) b.input('up');
     b.step(1 / 60);
     if (b.g.state !== 'playing') b.g.state = 'playing';
     if (i % 6 === 0) {
       r.info.reset();
       b.post.render(b.scene, b.camera);
       maxCalls = Math.max(maxCalls, r.info.render.calls); maxTris = Math.max(maxTris, r.info.render.triangles);
+      if (b.trip.state) tripCalls = Math.max(tripCalls, r.info.render.calls);
       sum += r.info.render.calls; n++;
       const d = Math.round(b.g.distance);
       if (r.info.programs.length > at.programs) { grew.push(`shader compiled at ${d} m`); at.programs = r.info.programs.length; }
@@ -55,11 +60,12 @@ const run = await page.evaluate((B) => {
     }
     i++;
   }
-  return { grew, maxCalls, maxTris, avgCalls: Math.round(sum / n), programs: r.info.programs.length, distance: Math.round(b.g.distance), bosses: b.g.bosses };
+  return { grew, maxCalls, maxTris, avgCalls: Math.round(sum / n), programs: r.info.programs.length, distance: Math.round(b.g.distance), bosses: b.g.bosses, unders: b.g.unders, roofs: b.g.roofs, tripCalls };
 }, BUDGET);
 console.log('run', JSON.stringify(run));
 for (const m of run.grew) fail(m);
 if (run.distance < BUDGET.distance) fail(`run stopped at ${run.distance} m`);
+if (!run.unders || !run.roofs) fail('no trip under the jetty in the run');
 if (run.maxCalls > BUDGET.calls) fail(`draw calls ${run.maxCalls} > ${BUDGET.calls}`);
 if (run.maxTris > BUDGET.triangles) fail(`triangles ${run.maxTris} > ${BUDGET.triangles}`);
 

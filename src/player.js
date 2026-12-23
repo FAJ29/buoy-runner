@@ -130,6 +130,8 @@ export class Player {
     this.lane = 1;
     this.x = 0; this.y = 0; this.z = 0; this.vy = 0;
     this.ground = 0;           // height of the surface under the bot (a wave ride lifts it)
+    this.rising = false;       // on the way up from under the jetty: through the deck, not onto it
+    this.gravK = 1;            // gravity until the next landing (the launch from under the jetty sets it)
     this.grounded = true;
     this.sliding = 0;
     this.jumpBuffer = 0;
@@ -212,10 +214,11 @@ export class Player {
     if (mode === 'run') {
       this.x = damp(this.x, LANES[this.lane], PHYS.laneSnap, dt);
       if (!this.grounded) {
-        this.vy -= PHYS.gravity * dt;
+        this.vy -= PHYS.gravity * this.gravK * dt;
         this.y += this.vy * dt;
-        if (this.y <= this.ground) {
-          this.y = this.ground; this.vy = 0; this.grounded = true; this.land = 0.12; landed = true;
+        if (this.vy <= 0) this.rising = false;
+        if (this.y <= this.ground && !this.rising) {
+          this.y = this.ground; this.vy = 0; this.gravK = 1; this.grounded = true; this.land = 0.12; landed = true;
           if (this.jumpBuffer > 0) { this.jumpBuffer = 0; this.jump(); }
         }
       }
