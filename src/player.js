@@ -130,6 +130,9 @@ export class Player {
     this.lane = 1;
     this.x = 0; this.y = 0; this.z = 0; this.vy = 0;
     this.ground = 0;           // height of the surface under the bot (a wave ride lifts it)
+    this.laneMin = 0; this.laneMax = 2;       // lanes there are here (the tow has two: fork.js)
+    this.lx = 0;               // x within the lanes; x = lx + off
+    this.off = 0; this.turn = 0;              // side shift of the way it is on, and how steeply that way veers
     this.grounded = true;
     this.sliding = 0;
     this.jumpBuffer = 0;
@@ -171,7 +174,7 @@ export class Player {
   pulseBeacon() { this.pulse = 1; }
 
   move(dir) {
-    const lane = clamp(this.lane + dir, 0, 2);
+    const lane = clamp(this.lane + dir, this.laneMin, this.laneMax);
     if (lane === this.lane) return false;
     this.lane = lane;
     return true;
@@ -210,7 +213,8 @@ export class Player {
   update(dt, speed, mode, powers, t) {
     let landed = false;
     if (mode === 'run') {
-      this.x = damp(this.x, LANES[this.lane], PHYS.laneSnap, dt);
+      this.lx = damp(this.lx, LANES[this.lane], PHYS.laneSnap, dt);
+      this.x = this.lx + this.off;
       if (!this.grounded) {
         this.vy -= PHYS.gravity * dt;
         this.y += this.vy * dt;
@@ -280,10 +284,10 @@ export class Player {
         this.glanceIn -= dt;
         if (this.glanceIn <= 0) { this.play('glance'); this.glanceIn = 10 + Math.random() * 8; }
       }
-      const laneOff = LANES[this.lane] - this.x;
+      const laneOff = LANES[this.lane] - this.lx;
       p.tilt = laneOff * -0.2;                            // lean into lane changes
       if (this.grounded && !(this.sliding > 0)) { p.liftL += Math.max(0, laneOff) * 0.45; p.liftR += Math.max(0, -laneOff) * 0.45; }   // outside arm swings out
-      p.yaw = laneOff * -0.18;
+      p.yaw = laneOff * -0.18 - Math.atan(this.turn);
       const r = this.react;
       if (mode === 'run' && this.grounded && !(this.sliding > 0)) {
         const w = r.surf;
@@ -387,7 +391,7 @@ export class Player {
     set(this.armR, 'z', -p.liftR);
     if (this.beacon) {
       // The beacon lags behind the body: it tips away from a lane change and back on a jump.
-      const laneLag = mode === 'run' ? LANES[this.lane] - this.x : 0;
+      const laneLag = mode === 'run' ? LANES[this.lane] - this.lx : 0;
       this.beacon.o.rotation.y = this.beacon.rest.y + t * 2.5;
       this.beacon.o.rotation.z = damp(this.beacon.o.rotation.z, this.beacon.rest.z + clamp(laneLag * 0.45, -0.6, 0.6), 9, dt);
       this.beacon.o.rotation.x = damp(this.beacon.o.rotation.x, this.beacon.rest.x + clamp(this.vy * 0.035, -0.45, 0.45), 9, dt);

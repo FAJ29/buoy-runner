@@ -22,7 +22,8 @@ const DECKS = {
 };
 export const DECK_FOR = { harbour: 'quay', oil: 'steel', ice: 'ice', gut: 'bone' };
 
-function tileGeometry(style = 'wood') {
+// open: -1 or 1 leaves out the rail on that side, for the places where the jetty forks (fork.js).
+function tileGeometry(style = 'wood', open = 0) {
   const c = DECKS[style];
   const p = [];
   p.push(longBox(7.4, 0.35, TILE, c.deck, 0, -0.175, -TILE / 2, 8));
@@ -30,8 +31,8 @@ function tileGeometry(style = 'wood') {
   for (const x of [-1.1, 1.1]) p.push(longBox(0.08, 0.014, TILE, c.lane, x, 0.008, -TILE / 2, 8));
   for (const s of [-1, 1]) {
     // A round hand rail (split along its length so it bends with the track) on round posts.
-    p.push(paintGeo(new THREE.CylinderGeometry(0.055, 0.055, TILE, 8, 8).rotateX(Math.PI / 2).translate(s * 3.6, 0.85, -TILE / 2), c.rail));
-    for (let z = 0; z < TILE; z += 6) p.push(cyl(0.075, 0.9, c.post, s * 3.6, 0.45, -z - 1, 8));
+    if (s !== open) p.push(paintGeo(new THREE.CylinderGeometry(0.055, 0.055, TILE, 8, 8).rotateX(Math.PI / 2).translate(s * 3.6, 0.85, -TILE / 2), c.rail));
+    if (s !== open) for (let z = 0; z < TILE; z += 6) p.push(cyl(0.075, 0.9, c.post, s * 3.6, 0.45, -z - 1, 8));
     // Pontoon drums under the deck, half in the water.
     for (let z = 0; z < TILE; z += 6) {
       p.push(cyl(0.5, 5, z % 12 ? c.drumB : c.drumA, s * 2.8, -0.6, -z - 3, 10, Math.PI / 2));
@@ -49,9 +50,9 @@ function buoyGeometry() {
   ]);
 }
 
-function lampGeometry() {
+function lampGeometry(open = 0) {
   const p = [];
-  for (const s of [-1, 1]) for (let z = 0; z < TILE; z += 6) p.push(new THREE.SphereGeometry(0.12, 8, 6).translate(s * 3.6, 0.99, -z - 1));
+  for (const s of [-1, 1]) if (s !== open) for (let z = 0; z < TILE; z += 6) p.push(new THREE.SphereGeometry(0.12, 8, 6).translate(s * 3.6, 0.99, -z - 1));
   return merged(p.map((g) => { g.deleteAttribute('uv'); return g; }));
 }
 
@@ -76,11 +77,16 @@ export class World {
 
     this.tileGeos = {};
     for (const k of Object.keys(DECKS)) this.tileGeos[k] = tileGeometry(k);
+    // Open on the left (-) or on the right (+), where the jetty forks (fork.js).
+    for (const k of Object.keys(DECKS)) { this.tileGeos[k + '-'] = tileGeometry(k, -1); this.tileGeos[k + '+'] = tileGeometry(k, 1); }
+    this.lampGeos = { '': lg, '-': lampGeometry(-1), '+': lampGeometry(1) };
+    this.opens = () => 0;     // opens(d0, d1): side of the rail that is open there, set by main.js
+    this.side = () => 0;      // side(d): side of the water that a tow takes up, set by main.js
     // One hidden copy of each biome's deck, so spawner.warm() draws it at Play. Without it, the first
     // harbour, oil or ice tile uploads its geometry in the middle of a run.
-    for (const k of Object.keys(DECKS)) {
+    for (const [k, geo] of [...Object.entries(this.tileGeos), ['lamp-', this.lampGeos['-']], ['lamp+', this.lampGeos['+']]]) {
       if (k === 'wood') continue;
-      const w = new THREE.Mesh(this.tileGeos[k], vcMaterial);
+      const w = new THREE.Mesh(geo, k.startsWith('lamp') ? this.lampMat : vcMaterial);
       w.visible = false;
       w.frustumCulled = false;
       w.position.y = -50;
@@ -139,19 +145,21 @@ export class World {
 
   // A tile takes the deck look of the biome at its far end.
   _style(tile) {
-    const g = this.tileGeos[DECK_FOR[zoneAt(TILE - tile.position.z)] || 'wood'];
+    const s = this.opens(-tile.position.z, TILE - tile.position.z), open = s < 0 ? '-' : s > 0 ? '+' : '';
+    const g = this.tileGeos[(DECK_FOR[zoneAt(TILE - tile.position.z)] || 'wood') + open];
     if (tile.geometry !== g) tile.geometry = g;
+    tile.children[0].geometry = this.lampGeos[open];
   }
 
   _placeBuoy(b, z) {
-    const side = Math.random() < 0.5 ? -1 : 1;
+    const side = -this.side(-z, 12) || (Math.random() < 0.5 ? -1 : 1);
     // Beside a solar island, an island, a rig and the like, keep the buoy close to the walkway so it never sits on top.
     const free = CLEAR.has(pieceAt(Math.floor((-z - 4) / BEAT))) && CLEAR.has(pieceAt(Math.floor((-z + 4) / BEAT)));
     b.x = side * (free ? 7 + Math.random() * 22 : 6 + Math.random() * 1.6);
     b.z = z;
   }
 
-  update(dt, playerZ, t) {
+  update(dt, playerZ, t, x = 0) {
     for (const tile of this.tiles) {
       if (tile.position.z - TILE > playerZ + 12) { tile.position.z -= TILE * TILES; this._style(tile); }
     }
@@ -165,7 +173,7 @@ export class World {
     }
     this.buoys.instanceMatrix.needsUpdate = true;
 
-    this.sun.target.position.set(0, 0, playerZ - 4);
+    this.sun.target.position.set(x, 0, playerZ - 4);      // the shadow follows the bot to the tow
     this.sun.position.copy(this.sunDir).multiplyScalar(30).add(this.sun.target.position);
   }
 }

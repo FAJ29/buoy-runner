@@ -18,6 +18,8 @@ jobs:
           node-version: 22
       - name: Every obstacle pattern can be passed
         run: node tools/pattern-test.mjs
+      - name: Every tow at a fork can be passed
+        run: node tools/fork-test.mjs
       - name: Install Playwright and Chromium
         run: |
           npm install --no-save --no-package-lock playwright@1.63.0

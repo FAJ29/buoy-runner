@@ -82,7 +82,7 @@ export class Taps {
       if (o.t > life || !c.playing) { o.on = false; o.g.visible = false; continue; }
       // Glide in from the side, hang beside the bot, glide out ahead.
       const inn = Math.min(1, o.t / 0.7), out = Math.max(0, (o.t - life + 0.8) / 0.8);
-      const x = o.side * (3.3 + (1 - inn) * 9 + Math.sin(t * 1.3 + o.ph) * 0.4);
+      const x = player.off + o.side * (3.3 + (1 - inn) * 9 + Math.sin(t * 1.3 + o.ph) * 0.4);
       o.g.position.set(x, o.dy + Math.sin(t * 2.2 + o.ph) * 0.35 + out * 6, player.z - o.dz - out * 18);
       o.r.rotation.set(t * 2.1 + o.ph, t * 1.4, 0);
       const k = KINDS[o.kind].color, glow = 2.3 + Math.sin(t * 7 + o.ph) * 0.6;

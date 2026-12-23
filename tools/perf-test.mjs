@@ -39,6 +39,8 @@ const run = await page.evaluate((B) => {
   while (b.g.distance < B.distance && i < 40000) {
     b.g.powers.shield = 5;                           // never crash; obstacles fly off instead
     if (b.g.distance % 700 < 60) b.g.powers.speed = 1;
+    const f = b.fork.forks[b.fork.k];                // every other fork: over the tow
+    if (f && b.fork.k % 2 === 0 && b.g.distance < f.from && b.g.distance > f.from - 12) b.player.lane = f.lane;
     if (i % 900 === 450) b.post.scale = 0.8;         // the heavy-moment resolution must not build anything
     b.step(1 / 60);
     if (b.g.state !== 'playing') b.g.state = 'playing';
@@ -55,11 +57,12 @@ const run = await page.evaluate((B) => {
     }
     i++;
   }
-  return { grew, maxCalls, maxTris, avgCalls: Math.round(sum / n), programs: r.info.programs.length, distance: Math.round(b.g.distance), bosses: b.g.bosses };
+  return { grew, maxCalls, maxTris, avgCalls: Math.round(sum / n), programs: r.info.programs.length, distance: Math.round(b.g.distance), bosses: b.g.bosses, tows: b.g.tally.tows };
 }, BUDGET);
 console.log('run', JSON.stringify(run));
 for (const m of run.grew) fail(m);
 if (run.distance < BUDGET.distance) fail(`run stopped at ${run.distance} m`);
+if (!run.tows) fail('no tow was crossed');
 if (run.maxCalls > BUDGET.calls) fail(`draw calls ${run.maxCalls} > ${BUDGET.calls}`);
 if (run.maxTris > BUDGET.triangles) fail(`triangles ${run.maxTris} > ${BUDGET.triangles}`);
 
