@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-version="v72">
+<html lang="en" data-version="v73">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -87,10 +87,14 @@
         card.appendChild(b);
       }
       function reload() { location.reload(); }
-      // A new version took over while this page was still loading: its files could come from both. Start over.
-      var sw = navigator.serviceWorker;
+      // Another version took over while this page was still loading: its files could come from both. Start over.
+      var sw = navigator.serviceWorker, mine = 'buoy-runner-' + document.documentElement.getAttribute('data-version');
       if (sw && sw.controller) sw.addEventListener('controllerchange', function () {
-        var w = sw.controller, go = function () { if (!over && w.state === 'activated') reload(); };
+        var w = sw.controller, asked = false, go = function () {
+          if (over || asked || w.state !== 'activated') return;
+          asked = true;
+          ask('serves').then(function (name) { if (!over && name !== mine) reload(); });
+        };
         if (w) { w.addEventListener('statechange', go); go(); }
       });
       function repair() {

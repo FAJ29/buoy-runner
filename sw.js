@@ -5,12 +5,14 @@
 // How an update stays safe:
 // - Install: every file is checked against its fingerprint. A mix of old and new files is thrown away
 //   and the phone keeps the version it has. The next check tries again.
-// - Switch: does almost nothing, so the first page load after it is not kept waiting.
-// - The version that was running stays on the phone until the new one has reached its menu. Until then
-//   the loading card can offer to go back to it.
+// - "Update now": the worker that runs starts to serve the new version's files ('use' below) and the page loads
+//   again. The new worker itself takes over when the game is closed. Swapping workers under an open page can
+//   stall in Chrome, and then every page stays blank.
+// - The version that was running stays on the phone until the new one has reached its menu under its own
+//   worker. Until then the loading card can offer to go back to it.
 // - Fetch: always answers. A stuck cache falls through to the network, and a page that cannot be found
 //   at all becomes RESCUE below, never a white screen.
-const VERSION = 'buoy-runner-v72';
+const VERSION = 'buoy-runner-v73';
 
 const PRECACHE = [
   './',
@@ -66,8 +68,8 @@ const PRECACHE = [
 // Written by tools/stamp.mjs: the SHA-256 (first 16 hex digits) of each file in this version.
 // Used only when `version` is VERSION, so an unstamped copy installs without the check.
 // stamp:start
-const STAMP = { version: 'buoy-runner-v72', files: {
-  './index.html': 'b0d36f7f3fa6eb76',
+const STAMP = { version: 'buoy-runner-v73', files: {
+  './index.html': '1646494582dd8ad4',
   './styles.css': '2dcffb91171425b6',
   './manifest.webmanifest': '55a83d9ab1bd3a55',
   './src/main.js': 'f04d0c7b44eaf960',
@@ -76,7 +78,7 @@ const STAMP = { version: 'buoy-runner-v72', files: {
   './src/music.js': '08039f39f7fc984f',
   './src/bend.js': 'f2592fca250cc2fe',
   './src/fx.js': 'e3ce6286eecdd8a7',
-  './src/config.js': '64a952c54bb363e3',
+  './src/config.js': '7b652c058daef72d',
   './src/geo.js': '217727ebe9f5dff4',
   './src/input.js': '94794f2e802e35a8',
   './src/player.js': 'b538bf6e1facd81b',
@@ -85,7 +87,7 @@ const STAMP = { version: 'buoy-runner-v72', files: {
   './src/meta.js': 'e643885fa13fde00',
   './src/weather.js': '99f3ca11df509da4',
   './src/pwa.js': 'ad58b8328f72149b',
-  './src/update.js': 'a6858164f8d34260',
+  './src/update.js': 'bd9ad0f14bfc5e95',
   './src/post.js': '3b6139393f1a3eca',
   './src/pace.js': '6c4207919c6c769b',
   './src/water.js': '5e9e1ecd156f9178',
@@ -172,30 +174,55 @@ self.addEventListener('install', (event) => event.waitUntil(install()));
 // Old copies are deleted later, by booted(), when this version has proved that it starts.
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
-// ---------- going back ----------
-const GOOD = './__good', BACK = './__back';       // notes kept inside a version's own cache
+// ---------- which version to serve ----------
+// GOOD: this copy has reached its menu. SERVE: the name of another copy that the worker serves instead of its
+// own, a newer one after "Update now" or an older one after "Go back".
+// FROM: what it served before the last "Update now".
+const GOOD = './__good', SERVE = './__back', FROM = './__from';      // notes kept inside a version's own cache
 let serving = null;                               // promise of the cache name to serve from
 async function whichCache() {
-  const note = await (await caches.open(VERSION)).match(BACK);
+  const note = await (await caches.open(VERSION)).match(SERVE);
   const name = note && await note.text();
   return name && await caches.has(name) ? name : VERSION;
 }
-// The newest older version that reached its menu; copies from before v68 have no note, so then the newest.
+const current = () => (serving = serving || whichCache());
+async function serve(name) {
+  await (await caches.open(VERSION)).put(SERVE, new Response(name));
+  serving = Promise.resolve(name);
+}
+async function use(name) {
+  if (!(num(name) > num(VERSION)) || !await caches.has(name)) return false;
+  await (await caches.open(VERSION)).put(FROM, new Response(await current()));
+  await serve(name);
+  return true;
+}
+// What a waiting worker has to offer: its name, or '' if the player has gone back from it.
+async function offer() { return await whichCache() === VERSION ? VERSION : ''; }
+
+// The version to go back to: the one that ran before a "use"; else the newest older one that reached its menu.
+// Copies from before v68 have no note, so then the newest.
 async function previous() {
+  if (num(await current()) > num(VERSION)) {
+    const note = await (await caches.open(VERSION)).match(FROM), name = note && await note.text();
+    return name && await caches.has(name) ? name : VERSION;
+  }
   const old = (await caches.keys()).filter((k) => num(k) && num(k) < num(VERSION)).sort((a, b) => num(b) - num(a));
   for (const k of old) if (await (await caches.open(k)).match(GOOD)) return k;
   return old[0] || null;
 }
 async function goBack() {
-  const name = await previous();
+  const name = await previous(), from = await current();
   if (!name) return null;
-  await (await caches.open(VERSION)).put(BACK, new Response(name));
-  serving = Promise.resolve(name);
+  // The newer version's worker still waits. This note keeps it from serving that version when it takes over.
+  if (num(from) > num(VERSION)) await (await caches.open(from)).put(SERVE, new Response(name));
+  await serve(name);
   return name;
 }
 async function booted(version) {
-  if (`buoy-runner-${version}` !== VERSION) return;     // the older version is running: keep everything
-  await (await caches.open(VERSION)).put(GOOD, new Response('1'));
+  const name = `buoy-runner-${version}`;
+  if (num(name) < num(VERSION) || !await caches.has(name)) return;       // the older version is running: keep everything
+  await (await caches.open(name)).put(GOOD, new Response('1'));
+  if (name !== VERSION) return;                         // still under the older worker: keep the way back
   for (const k of await caches.keys()) if (num(k) && num(k) < num(VERSION)) await caches.delete(k);
 }
 async function complete() {
@@ -204,7 +231,7 @@ async function complete() {
   return hits.every(Boolean);
 }
 
-// Chrome asks for the page's icon within about 0.1 s of the tap on "Update now". If that request arrives just
+// Pages up to v72 ask the new worker to take over at once. Chrome asks for the page's icon within about 0.1 s of the tap on "Update now". If that request arrives just
 // as the browser stops the old worker, the old worker starts again, the switch stalls, and a reload in that
 // state can stay blank. So let it pass first. `node tools/update-test.mjs --stress 200` counts the stalls.
 const SWITCH_PAUSE = 1000;
@@ -215,8 +242,10 @@ self.addEventListener('message', (event) => {
   const type = event.data?.type || event.data;
   const answer = (value) => event.ports[0]?.postMessage(value);
   if (type === 'skipWaiting') event.waitUntil(wait(SWITCH_PAUSE).then(() => self.skipWaiting()));
-  if (type === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
-  const job = { ready: complete, previous, goBack, booted: () => booted(event.data.version) }[type];
+  const job = {
+    worker: async () => VERSION, ready: complete, offer, previous, goBack, serves: current, use: () => use(event.data.name), booted: () => booted(event.data.version),
+    version: async () => event.source?.postMessage({ type: 'version', version: await current() }),
+  }[type];
   if (job) event.waitUntil(job().then(answer, () => answer(null)));
 });
 
@@ -230,8 +259,7 @@ const CACHE_WAIT = 5000, PAGE_WAIT = 10000;
 const OWN = new Set(PRECACHE.map((u) => new URL(u, self.location.href).pathname));
 
 async function fromCache(req) {
-  serving = serving || whichCache();
-  const cache = await caches.open(await serving);
+  const cache = await caches.open(await current());
   return cache.match(req, { ignoreSearch: true });
 }
 async function respond(req) {

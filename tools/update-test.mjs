@@ -70,6 +70,19 @@ async function install(page, s, v) {
 // The usual phone: the game was opened from its offline copy, minutes before the update. Every file of the
 // old version is then still in the browser's memory, and none of it may end up in the new one.
 async function reopen(page, v) { await page.reload(); await atMenu(page, v); }
+// The player closes the game and opens it again. With no page left, a waiting worker takes over.
+async function closeAndOpen(page, s, v) {
+  await page.goto('about:blank');
+  await page.waitForTimeout(1500);
+  await page.goto(s.url);
+  await atMenu(page, v);
+}
+const worker = (page) => page.evaluate(() => new Promise((r) => {
+  const ch = new MessageChannel();
+  ch.port1.onmessage = (e) => r(e.data);
+  navigator.serviceWorker.controller.postMessage({ type: 'worker' }, [ch.port2]);
+  setTimeout(() => r(null), 5000);
+}));
 const assert = (ok, m) => { if (!ok) throw new Error(m); };
 
 const cases = {
@@ -84,6 +97,9 @@ const cases = {
     const stale = await page.evaluate(() => Object.keys(window.ran).filter((f) => window.ran[f] !== 902));
     assert(!stale.length, `files of the old version still running: ${stale.join(' ')}`);
     assert(await page.evaluate(() => localStorage.getItem('test.save')) === 'kept', 'save lost');
+    await closeAndOpen(page, s, 'v902');
+    assert(await worker(page) === 'buoy-runner-v902', `the worker is still ${await worker(page)}`);
+    assert(await page.evaluate(() => document.getElementById('updateBar').classList.contains('hidden')), 'the version that runs is offered again');
     await page.waitForTimeout(4500);
     const names = await cacheNames(page);
     assert(names.join() === 'buoy-runner-v902', `copies left: ${names}`);
@@ -110,26 +126,22 @@ const cases = {
     await atMenu(page, 'v902');
     return s;
   },
-  // The player taps while the page still talks to the old worker ("the menu is up", 3 s after it opened).
-  // That can wake the old worker again and stall the switch.
+  // The page talks to the old worker during the tap. That once stalled the swap of the workers, and every page
+  // stayed blank after it. Two updates in a row, with the game open all the time.
   async 'old worker is busy at the tap'(page) {
     const s = await site(release(OLD, 901));
     await install(page, s, 'v901');
-    s.dir = release(NEW, 902);
-    await check(page); await offered(page);
-    await page.evaluate(() => {
-      const w = navigator.serviceWorker.controller, end = performance.now() + 1500;
-      document.getElementById('updateBtn').addEventListener('click', function talk() { w.postMessage('version'); if (performance.now() < end) setTimeout(talk, 4); });
-    });
-    // Either it switches, or the game stays on screen and says what to do. A blank page is never right.
-    await page.evaluate(() => { window.before = true; document.getElementById('updateBtn').click(); });
-    await page.waitForFunction(() => !window.before || document.getElementById('updateBtn').textContent.startsWith('Close'), null, { timeout: T, polling: 100 });
-    if (!await page.evaluate(() => !!window.before)) { await atMenu(page, 'v902'); return s; }
-    console.log('      the switch stalled: closing and reopening the game');
-    const again = await page.context().newPage();
-    await page.close();
-    await again.goto(s.url);
-    await atMenu(again, 'v902');
+    for (const v of [902, 903]) {
+      s.dir = release(NEW, v);
+      await check(page); await offered(page);
+      await page.evaluate(() => {
+        const w = navigator.serviceWorker.controller, end = performance.now() + 1500;
+        document.getElementById('updateBtn').addEventListener('click', function talk() { w.postMessage('version'); if (performance.now() < end) setTimeout(talk, 4); });
+      });
+      await tapUpdate(page);
+      await atMenu(page, `v${v}`);
+    }
+    await closeAndOpen(page, s, 'v903');
     return s;
   },
   // A slow phone: the player opens the game again during the switch. The old worker answers for the page, and the
@@ -148,8 +160,8 @@ const cases = {
       return out;
     }));
     await check(page); await offered(page);
-    await page.evaluate(() => document.getElementById('updateBtn').click());
-    await page.waitForTimeout(500);
+    // As a page up to v72 does it: the new worker has to take over at once.
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).waiting.postMessage({ type: 'skipWaiting' }));
     await page.reload();
     await atMenu(page, 'v902');
     assert(await page.evaluate(() => document.documentElement.dataset.version) === 'v902', 'new code runs on the old page');
@@ -165,9 +177,13 @@ const cases = {
     await atMenu(page, 'v901');
     await page.reload();                                   // and it stays there
     await atMenu(page, 'v901');
+    await closeAndOpen(page, s, 'v901');                   // also under the new version's own worker
+    await page.waitForTimeout(3000);
+    assert(await page.evaluate(() => document.getElementById('updateBar').classList.contains('hidden')), 'the broken version is offered again');
     s.dir = release(NEW, 903);
     await check(page); await offered(page); await tapUpdate(page);
     await atMenu(page, 'v903');
+    await closeAndOpen(page, s, 'v903');
     return s;
   },
   async 'stylesheet never arrives'(page) {
@@ -191,11 +207,12 @@ const cases = {
   },
   // Stands in for a phone whose storage stops answering: every cache lookup of the worker hangs.
   async 'offline copy stops answering'(page) {
-    const s = await site(release(OLD, 901));
-    await install(page, s, 'v901');
-    s.dir = release(NEW, 902, (patch) => patch('sw.js', (t) => t +
-      "\nself.addEventListener('activate', () => { CacheStorage.prototype.open = () => new Promise(() => {}); });\n"));
-    await check(page); await offered(page); await tapUpdate(page);
+    const s = await site(release(NEW, 902, (patch) => patch('sw.js', (t) => t +
+      "\nself.addEventListener('message', (e) => { if (e.data === 'hang') CacheStorage.prototype.open = () => new Promise(() => {}); });\n")));
+    await install(page, s, 'v902');
+    await page.evaluate(() => navigator.serviceWorker.controller.postMessage('hang'));
+    await page.waitForTimeout(300);
+    await page.reload();
     await atMenu(page, 'v902');
     assert(await page.evaluate(() => performance.now()) > 4000, 'the lookups did not hang');
     return s;

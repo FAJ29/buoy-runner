@@ -4,15 +4,15 @@
 // A new version downloads in the background and waits; the player gets an "Update ready" button, or it
 // applies on the next launch. Saves live in localStorage, which updates never touch.
 //
-// The page reloads only when the new worker says its copy is complete and it has finished taking over.
-// Reloading earlier makes the first page load wait on a worker that is still starting.
+// "Update now" does not swap the workers: the one that runs serves the new version's files from then on, and
+// the page loads again. The new worker takes over once the game has been closed (sw.js says why).
 import { APP_VERSION } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const boot = window.buoyBoot;                 // launch notes, kept by the script at the top of index.html
 const sw = navigator.serviceWorker;
 const SWITCH_WAIT = 20000;
-let waiting = null, reloading = false, bootTimer = 0, onOffer = () => {}, retries = 0;
+let waiting = null, waitingName = '', reloading = false, bootTimer = 0, onOffer = () => {}, retries = 0;
 
 boot?.step('code', APP_VERSION);
 
@@ -54,12 +54,20 @@ async function apply() {
   }
   clearTimeout(bootTimer);
   boot?.tapped();
+  if (await ask(sw.controller, { type: 'use', name: waitingName }) === true) { reload(); return; }
+  // A worker that does not know 'use': swap.
   worker.postMessage({ type: 'skipWaiting' });
   if (await activated(worker)) reload();
   else btn.textContent = 'Close and reopen the game';
 }
 
-function offer(worker) { waiting = worker; onOffer(); }
+// Not the version that already runs (its worker waits until the game is closed), nor one the player went back from.
+async function offer(worker) {
+  const name = await ask(worker, { type: 'offer' });
+  if (name === '' || name === `buoy-runner-${APP_VERSION}`) return;
+  waiting = worker; waitingName = name || '';
+  onOffer();
+}
 
 export function start(onUpdate) {
   onOffer = onUpdate;
@@ -70,7 +78,7 @@ export function start(onUpdate) {
   sw.addEventListener('controllerchange', async () => {
     if (!hadController || !sw.controller) return;           // first install: nothing to reload
     await activated(sw.controller);
-    reload();
+    if (await ask(sw.controller, { type: 'serves' }) !== `buoy-runner-${APP_VERSION}`) reload();
   });
   // updateViaCache 'none': sw.js itself never comes from the browser's HTTP cache.
   sw.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
