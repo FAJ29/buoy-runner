@@ -57,9 +57,18 @@ for (let i = 0; i < NAMES.length; i += 3) runs.push(...await Promise.all(NAMES.s
 const key = (r) => [r.score, r.coins, r.dist].join();
 runs.forEach((r, i) => {
   check(r.skin === NAMES[i] && r.state === 'playing' && key(r) === key(runs[0]), `${NAMES[i]}: score ${Math.floor(r.score)}, coins ${r.coins}, same as the Engineer`);
-  check(r.pay > 0, `${NAMES[i]}: ability paid ${r.pay}`);
 });
-check(runs[0].pay === 10 * runs[0].smash && runs[1].pay === 10 * runs[1].near && runs[2].pay === 15 * runs[2].ramps && runs[3].pay === 125, 'abilities paid the amounts on the label');
+// Every ability pays for its own event, what its label says, and for nothing else.
+const { BOTS, BotPay } = await import('../src/bots.js');
+for (const name of NAMES) {
+  const p = new BotPay();
+  p.start(name);
+  for (const e of ['smash', 'near', 'air', 'mark']) p.event(e);
+  p.coin(false, false, false); p.coin(true, false, false); p.coin(false, true, false); p.coin(false, false, true);
+  const label = Number(/\+(\d+)/.exec(BOTS[name].text)?.[1] || 1);
+  check(p.coins === label, `${name}: pays ${p.coins} for "${BOTS[name].text}"`);
+}
+check(runs[0].pay === 10 * runs[0].smash && runs[1].pay === 10 * runs[1].near && runs[2].pay === 15 * runs[2].ramps && runs[3].pay === 125, 'in a run, abilities pay for each event counted');
 
 // 2. An old save.
 const old = { bank: '7345', owned: '["skin:Racer","skin:Explorer","beacon:gold","trail:rainbow"]', equip: '{"beacon":"gold","trail":"rainbow"}',
