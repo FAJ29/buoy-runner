@@ -11,7 +11,11 @@ const GAP = 100;                       // normal running between two set pieces,
 const TYPES = ['jet', 'ride', 'wind', 'drone'];
 const LENGTH = { jet: (lap) => Math.min(260, 160 + 40 * lap), ride: () => 280, wind: () => 300, drone: () => 620 };
 
-const pieces = { jet: [], ride: [], wind: [], drone: [] };      // each: [{ from, len, lap }], in order
+// The Keeper (keeper.js): a boss with a lap to itself, first after the kraken has spat you out, then every second lap.
+const KEEPER = { from: 2, every: 2, len: 860, more: 20 };
+const keeperLap = (lap) => lap >= KEEPER.from && (lap - KEEPER.from) % KEEPER.every === 0;
+
+const pieces = { jet: [], ride: [], wind: [], drone: [], keeper: [] };      // each: [{ from, len, lap }], in order
 
 // True if the jet ski and the wave ride stand next to each other: too long without real obstacles.
 const softPair = (l) => l.some((t, i) => i && ((t === 'jet' && l[i - 1] === 'ride') || (t === 'ride' && l[i - 1] === 'jet')));
@@ -19,12 +23,13 @@ const softPair = (l) => l.some((t, i) => i && ((t === 'jet' && l[i - 1] === 'rid
 export function dealRoute(seed) {
   const R = rng((seed ^ 0x5e7a) >>> 0 || 1);
   const shuffled = () => { const a = [...TYPES]; for (let i = 3; i > 0; i--) { const j = (R() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  for (const t of TYPES) pieces[t].length = 0;
+  for (const t in pieces) pieces[t].length = 0;
   let left = [];                       // what the last lap did not have comes in this one
   for (let lap = 0; lap < LAPS; lap++) {
     const inGut = lap >= 2 ? GUT_LEN : 0;
     const from = lap === 0 ? START : FIRST_DIVE + (lap - 1) * LAP + DIVE_LEN + inGut + 60;
     const to = FIRST_DIVE + lap * LAP - 60;
+    if (keeperLap(lap)) { pieces.keeper.push({ from: from + 60, len: Math.min(to - from - 160, KEEPER.len + KEEPER.more * (lap - KEEPER.from)), lap }); continue; }
     const n = lap < 2 ? 3 : 2;
     let hand;
     do hand = shuffled().slice(0, n);

@@ -26,5 +26,7 @@ jobs:
         run: python3 -m http.server 8123 >/dev/null 2>&1 &
       - name: Test the frame-rate keeper
         run: node tools/pace-test.mjs
+      - name: The Keeper's fight is fair
+        run: RUNS=15 node tools/keeper-test.mjs http://localhost:8123
       - name: Run the perf test
         run: node tools/perf-test.mjs http://localhost:8123

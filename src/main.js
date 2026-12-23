@@ -19,6 +19,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Scenery, ZONE_TEXT, zoneAt } from './scenery.js';
 import { bank, shop, skins, SKIN_PRICE, SHOP, SHOP_LABEL, missions, history as runLog, exportSave, importSave, randomSeed, stats, trophies, TROPHIES, upgrades, UPGRADE_KEYS } from './meta.js';
 import { Boss, bossAt } from './boss.js';
+import { Keeper, KEEPER, keeperAt } from './keeper.js';
 import { WaveRide, RIDE, rideAt, rideLift, CURRENT, currentAt, JetSki, JET, jetAt, Kraken, DIVE, diveAt, diveUnder, Rivals, Flow, GUT, gutAt, gutIn, gutUnder, gutStart, Gut, chargeAt } from './ride.js';
 import { dealRoute, routePieces } from './route.js';
 import { Taps } from './taps.js';
@@ -43,6 +44,8 @@ let challenge = null;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DAY_LENGTH = 2000;   // every run starts at midday; sunset comes at about 840 m, night at 1200 m
 const TOD_FIXED = params.has('tod') ? Number(params.get('tod')) : null;   // ?tod=0.6 pins the time of day (testing)
+
+const START_AT = DEBUG ? Math.max(0, Number(params.get('from')) || 0) : 0;       // ?debug&from=5300 starts every run there (testing; never ranked)
 
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
@@ -280,7 +283,7 @@ function onTap(x, y) {
 }
 spawner.makeWave = () => new THREE.Mesh(scenery.waveGeo, scenery.waveMat);
 const boss = new Boss(scene, spawner, sparks, {
-  warn() { toast(touch ? '⚠ Rogue drone! Tap its crates to send them back' : '⚠ Rogue drone! Click its crates to send them back', 2.8); audio.horn(); buzz([40, 60, 40]); $('bossBar').classList.remove('hidden'); watchObj(boss.root, 1.8); },
+  warn() { toast(touch ? '⚠ Rogue drone! Tap its crates to send them back' : '⚠ Rogue drone! Click its crates to send them back', 2.8); audio.horn(); buzz([40, 60, 40]); setText('bossName', 'Rogue drone'); $('bossBar').classList.remove('hidden'); watchObj(boss.root, 1.8); },
   drop() { audio.lane(); },
   down(reward) {
     g.coins += reward; g.bosses++;
@@ -290,6 +293,51 @@ const boss = new Boss(scene, spawner, sparks, {
     audio.shipHit(); audio.newBest();
     g.shake = Math.max(g.shake, 0.4);
     buzz([30, 40, 30]);
+    $('bossBar').classList.add('hidden');
+  },
+  gone() { $('bossBar').classList.add('hidden'); },
+});
+// The Keeper: a hermit crab in a lighthouse, far beyond the kraken. Running into a flare fires it at the lamp.
+const keeper = new Keeper(scene, spawner, sparks, {
+  warn() {
+    toast('🦀 The Keeper! Run into the green flares to put out its lamp', 3.2);
+    audio.horn(); later(2, () => audio.splash(true)); buzz([40, 60, 40, 60, 80]);
+    setText('bossName', 'The Keeper'); $('bossBar').classList.remove('hidden');
+    g.shake = Math.max(g.shake, 0.4); g.heavyT = Math.max(g.heavyT || 0, 1.5);
+    watchObj(keeper.root, 2);
+  },
+  windup(type) { if (type === 'ridge') audio.whale(); else audio.slide(); },
+  slam(z) {
+    later(1, () => audio.shipHit());
+    g.shake = Math.max(g.shake, 0.35); buzz(30);
+    particles.burst(0, 0.4, z, 24, '#a8743f', { speed: 7, up: 8, size: 0.22, spread: 5 });
+  },
+  hawser(z) { audio.smash(); spray.burst(0, 1.4, z, 16, '#e8f7ff', { speed: 4, up: 3, size: 0.16, life: 0.5, spread: 5 }); },
+  burn(x) { audio.hiss((x - player.x) / 3); },
+  scorch() {
+    particles.burst(player.x, 0.5, player.z, 14, '#fff3a0', { speed: 5, up: 7, size: 0.13, life: 0.6 });
+    events.hit({ type: 'beam' });
+  },
+  fire() { audio.power('speed'); addFlow(); buzz(20); popup('Flare away!'); },
+  hit(n, need) {
+    g.coins += KEEPER.perHit * mult();
+    g.score += 150 * mult();
+    toast(`Lamp hit ${n} / ${need}`, 1.2);
+    audio.thunder(); g.shake = Math.max(g.shake, 0.35); buzz([20, 30, 40]);
+  },
+  down(reward) {
+    g.coins += reward; g.bosses++; g.tally.keepers++;
+    g.score += 1500 * mult();
+    addFlow();
+    toast(`Lights out! +${reward} coins, and its hoard`, 3);
+    audio.shipHit(); later(3, () => audio.newBest());
+    g.shake = Math.max(g.shake, 0.6); g.heavyT = Math.max(g.heavyT || 0, 1.8);
+    buzz([40, 40, 80, 40, 120]);
+    $('bossBar').classList.add('hidden');
+  },
+  away(reward) {
+    g.coins += reward;
+    toast(`It scuttles off. +${reward} coins. Use more flares next time`, 2.8);
     $('bossBar').classList.add('hidden');
   },
   gone() { $('bossBar').classList.add('hidden'); },
@@ -328,12 +376,13 @@ const getBest = () => Math.max(Number(store.get(bestKey(), 0)) || 0, g.runDiffKe
 // Milestone camera swoops need an empty stretch of track, so no obstacles spawn there.
 function quietZone(d) {
   if (g.mode !== 'tutorial' && bossAt(d, -15, 5) >= 0) return true;       // normal rows run on while the drone flies in
+  if (g.mode !== 'tutorial' && keeperAt(d, 25, 5) >= 0) return 'bare';      // the Keeper: no rows and no coins, it brings its own
   if (g.mode !== 'tutorial' && rideAt(d, 14) >= 0) return true;      // the wave ride and the drone's stretch have their own obstacles
   const k = Math.round(d / MILESTONE_EVERY);
   if (k < 1 || k % 2) return false;      // the swoop comes every 1000 m; at 500, 1500 ... the whale leaps at the side and the run goes on
   const m = k * MILESTONE_EVERY;
   // Close to the wave or the drone there is no swoop (the whale leaps at the side instead): two quiet stretches in a row are dull.
-  if (g.mode !== 'tutorial' && (rideAt(m, 150) >= 0 || bossAt(m, 150) >= 0)) return false;
+  if (g.mode !== 'tutorial' && (rideAt(m, 150) >= 0 || bossAt(m, 150) >= 0 || keeperAt(m, 150) >= 0)) return false;
   return d > m - 2 && d < m + 2.2 * speedAt(diff(), m) + 6;
 }
 
@@ -355,7 +404,7 @@ function newRun() {
   g.runDiffKey = g.mode === 'tutorial' ? 'tutorial' : g.mode === 'challenge' && challenge ? challenge.diff : null;
   hintsSeen = new Set();
   g.seed = g.mode === 'challenge' && challenge ? challenge.seed : randomSeed();
-  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, jetOff: -1, chain: 0, chainT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, chargeK: -1, chargeT: 0, crunchT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0 } });
+  Object.assign(g, { flow: 0, flowT: 0, maxFlow: 0, maxCombo: 0, nightDist: 0, storms: 0, snows: 0, lifeSaves: 0, runSecs: 0, revives: 0, rideA: 0, rideK: -1, curK: -1, curT: 0, curWarn: 0, curDir: 0, curHold: 0, jetK: -1, jetT: 0, jetOff: -1, chain: 0, chainT: 0, ramps: 0, krakenSeen: false, diveK: -1, diveA: 0, diveHits: 0, diveT: 0, lookUntil: 0, lookObj: null, lookSide: 0, chargeK: -1, chargeT: 0, crunchT: 0, gutK: -1, gutA: 0, tally: { ramps: 0, rides: 0, krakens: 0, swings: 0, zaps: 0, guts: 0, keepers: 0 } });
   $('flow').classList.add('hidden');
   Object.assign(g, { lives: 0, jumps: 0, slides: 0, powersN: 0, smashes: 0, combo: 0, lastCoin: -9, hitstop: 0, hint: null,
     missionT: 0, mark: { coins: 0, dist: 0 }, runMissions: [] });
@@ -381,6 +430,8 @@ function newRun() {
   taps.reset();
   g.tapTips = g.mode === 'tutorial' ? { zap: 6, swing: true } : null;
   boss.reset(g.seed);
+  keeper.reset(g.seed);
+  if (START_AT && g.mode !== 'tutorial') startAt(START_AT);
   $('bossBar').classList.add('hidden');
   g.bosses = 0;
   g.powerMax = {};
@@ -391,6 +442,18 @@ function newRun() {
   g.weather = null;
   g.todStart = TOD_FIXED ?? 0;
   hud(true);
+}
+
+// Testing: puts the bot at distance d before the run begins.
+function startAt(d) {
+  g.distance = d;
+  g.ticket = null;
+  g.nextMilestone = (Math.floor(d / MILESTONE_EVERY) + 1) * MILESTONE_EVERY;
+  g.stage = stageAt(d, diff());
+  g.bestAnnounced = true;
+  player.z = -d;
+  spawner.nextZ = -d - 45;
+  world.reset(-d);
 }
 
 // Builds, compiles and draws once (off screen) everything a run can show. Run at load, at every Play
@@ -719,7 +782,7 @@ function gameOver() {
     const run = { dist: Math.floor(g.distance), coins: g.coins, secs: g.runSecs, near: g.nearMisses, smashes: g.smashes, powers: g.powersN,
       jumps: g.jumps, slides: g.slides, lifeSaves: g.lifeSaves, flow: 1 + g.maxFlow, streak: g.maxCombo, nightDist: g.nightDist,
       storms: g.storms, snows: g.snows, bosses: g.bosses, diff: g.runDiffKey || g.diffKey,
-      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, guts: g.tally.guts, swings: g.tally.swings, zaps: g.tally.zaps };
+      score: g.score, revives: g.revives, ramps: g.tally.ramps, rides: g.tally.rides, krakens: g.tally.krakens, guts: g.tally.guts, swings: g.tally.swings, zaps: g.tally.zaps, keepers: g.tally.keepers };
     runLog.add(run);
     const fresh = trophies.check(stats.record(run), run);
     for (const t of fresh) lines.push(`${t.icon} Trophy: ${t.name} +${t.reward}`);
@@ -1002,7 +1065,7 @@ $('trophyBtn').onclick = () => {
   const rows = [['Runs', s.runs], ['Total distance', (s.dist / 1000).toFixed(1) + ' km'], ['Longest run', s.bestDist + ' m'],
     ['Coins collected', s.coins], ['Most coins in a run', s.bestCoins], ['Best coin streak', s.bestStreak], ['Best flow', '×' + s.bestFlow],
     ['Close calls', s.near], ['Obstacles smashed', s.smashes], ['Power-ups', s.powers], ['Jumps', s.jumps], ['Slides', s.slides],
-    ['Life ring saves', s.lifeSaves], ['Revives bought', s.revives], ['Wave rides', s.rides], ['Jet ski ramps', s.ramps], ['Krakens beaten', s.krakens], ['Kraken escapes', s.guts],
+    ['Life ring saves', s.lifeSaves], ['Revives bought', s.revives], ['Wave rides', s.rides], ['Jet ski ramps', s.ramps], ['Krakens beaten', s.krakens], ['Kraken escapes', s.guts], ['Keepers beaten', s.keepers],
     ['Rope swings', s.swings], ['Orbs zapped', s.zaps], ['Time played', mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`]];
   const dl = $('statList');
   dl.innerHTML = '';
@@ -1640,7 +1703,7 @@ function update(rawDt) {
         toast(`${g.nextMilestone} m!`, 1.4);
         audio.milestone();
         if (g.diveA > 0 || g.gutA > 0) { /* no whale under the sea or inside the kraken */ }
-        else if (!settings.reduceMotion && g.nextMilestone % (2 * MILESTONE_EVERY) === 0 && !boss.active && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
+        else if (!settings.reduceMotion && g.nextMilestone % (2 * MILESTONE_EVERY) === 0 && !boss.active && !(keeperAt(g.distance, 60) >= 0) && !(g.rideA > 0)) g.swoopPending = g.real + 2.5;
         else { scenery.breach('side', player.z, g.speed); audio.whale(); watchObj(scenery.whale, 2.4); }
         g.nextMilestone += MILESTONE_EVERY;
       }
@@ -1692,6 +1755,9 @@ function update(rawDt) {
   const bc = CTX.boss;
   bc.dt = dt; bc.player = player; bc.speed = g.speed; bc.distance = g.distance; bc.t = g.t; bc.playing = g.state === 'playing' && g.mode !== 'tutorial';
   boss.update(bc);
+  bc.safe = g.powers.shield > 0 || g.powers.speed > 0;
+  keeper.update(bc);
+  if (keeper.active) setWidth($('bossFill'), 'w:boss', (100 * keeper.left).toFixed(0) + '%');
   ride.update(player.ground / RIDE.height, player, rawDt);
   jet.update(g.jetK >= 0 && (g.state === 'playing' || g.state === 'paused'), player, rawDt);
   if (boss.active) setWidth($('bossFill'), 'w:boss', (100 * (1 - boss.progress)).toFixed(0) + '%');
@@ -1835,7 +1901,7 @@ function frame(now) {
 
 // ?debug exposes hooks for testing.
 if (DEBUG) {
-  window.__buoy = { pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
+  window.__buoy = { pace, probeScreen, rivals, routePieces, get rivalRows() { return rivalRows; }, g, settings, taps, get player() { return player; }, spawner, audio, particles, renderer, scene, camera, post, scenery, boss, keeper, startAt, board, atmosphere, world, water, LADDER, get autoLevel() { return autoLevel; },
     get pixelRatio() { return renderer.getPixelRatio(); }, step: (dt) => update(dt), input: (a) => onInput(a), start: () => startRun(), skipIntro: () => endIntro(),
     setDiff: (k) => selectDiff(k), toMenu, events, startMode: (m) => startRun(m), get challenge() { return challenge; } };
 }

@@ -61,6 +61,8 @@ export const HIT = {
   rig: { hw: 0.95, y0: 0, y1: 4.2, hd: 0.55 },      // inside the kraken: a bent oil-rig leg stands in one lane: dodge
   log: { hw: 0.95, y0: 0, y1: 0.6, hd: 0.3 },       // wave ride: driftwood, jump
   buoy: { hw: 0.7, y0: 0, y1: 2.6, hd: 0.6 },       // wave ride: a mooring buoy that broke loose, dodge
+  ridge: { hw: 3.4, y0: 0, y1: 0.62, hd: 0.25 },    // the Keeper: planks it smashed up across the deck: jump
+  hawser: { hw: 3.4, y0: 1.05, y1: 2.4, hd: 0.25 }, // the Keeper: a mooring line snapped tight across the deck: slide under
   wreck: { hw: 2.05, y0: 0, y1: 2.6, hd: 1.6 },     // inside the kraken: a half-digested wreck over two lanes: take the free one   // the deep only: a kraken arm slams one or two lanes from the side         // rain only: lightning strikes the glowing lane
 };
 
